@@ -1,0 +1,365 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { useState, type ReactNode } from 'react'
+import { AlbumGrid, Sleeve, useAlbums } from '../AlbumGrid'
+import {
+  api,
+  type Artist,
+  type ArtistAbout,
+  type ArtistPageData,
+  type Prefs,
+} from '../api'
+import { PrefsFields } from '../prefs'
+import {
+  heldNames,
+  ReleaseCard,
+  releaseDate,
+  releaseKind,
+  useStatuses,
+  whileCoversPend,
+} from '../releases'
+import { Glyph } from '../icons'
+import { lands, SiteRow } from '../sites'
+import { FittedTitle } from './Album'
+import { Empty, ErrorNote, Loading, plural, PageError, useTitle } from '../ui'
+import { fold } from '../fold'
+
+export function Artists(): ReactNode {
+  useTitle('Artists')
+  const query = useQuery({
+    queryKey: ['artists'],
+    queryFn: () => api<Artist[]>('/artists'),
+    // Photos arrive one by one after a scan or an addition.
+    refetchInterval: (q) => (q.state.data?.some((a) => a.pending) ? 4000 : false),
+  })
+  const [text, setText] = useState('')
+  const needle = fold(text.trim())
+  const shown = query.data?.filter((a) => fold(a.name).includes(needle)) ?? []
+  return (
+    <>
+      <header className="toolbar">
+        <h1>Artists</h1>
+        {query.data && <p className="quiet">{plural(query.data.length, 'artist')}</p>}
+        <div className="tools">
+          <input
+            type="search"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Filter by name"
+            aria-label="Filter artists by name"
+          />
+          <Link to="/artists/add" className="pill action">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 3v10M3 8h10" />
+            </svg>
+            Add artist
+          </Link>
+        </div>
+      </header>
+      <ErrorNote error={query.error} />
+      {query.isPending && <Loading />}
+      {query.data && shown.length === 0 && (
+        <Empty title={needle ? 'No artist by that name' : 'No artists yet'} />
+      )}
+      <ul className="shelf">
+        {shown.map((a) => (
+          <li key={a.id}>
+            <Link to="/artists/$id" params={{ id: String(a.id) }} className="card">
+              <Sleeve album={{ title: a.name, cover_id: a.image_id }} />
+              <span className="card-title" title={a.name}>
+                {a.name}
+              </span>
+              <span className="card-sub">
+                {a.albums > 0 ? plural(a.albums, 'album') : a.followed ? 'Following' : 'Not followed'}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+const countries = new Intl.DisplayNames(undefined, { type: 'region' })
+
+function country(code: string) {
+  // MusicBrainz also uses its own codes, such as XE for Europe, which have no name here.
+  return /^[A-WYZ][A-Z]$/.test(code) && code !== 'XE' ? countries.of(code) : undefined
+}
+
+/** "Group, United Kingdom, active since 1991", from whatever MusicBrainz knows. */
+export function facts(
+  a: Pick<ArtistAbout, 'kind' | 'country' | 'began' | 'ended' | 'disbanded'>,
+) {
+  const from = a.country && country(a.country)
+  const who = [a.kind, from].filter(Boolean).join(', ')
+  const began = a.began?.slice(0, 4)
+  const ended = a.ended?.slice(0, 4)
+  const solo = a.kind === 'Person' || a.kind === 'Character'
+  let span: string | undefined
+  if (a.disbanded) {
+    const word = solo ? 'died' : 'ended'
+    span = ended ? `${word} ${ended}` : `no longer active`
+    if (began) span = `${solo ? 'born' : 'formed'} ${began}, ${span}`
+  } else if (began) {
+    span = solo ? `born ${began}` : `active since ${began}`
+  }
+  return [who, span].filter(Boolean).join(', ')
+}
+
+/** Where from, whether still going, and since when: a line each on the artist's own page. */
+function About({ artist }: { artist: ArtistAbout }) {
+  const from = artist.country && country(artist.country)
+  const solo = artist.kind === 'Person' || artist.kind === 'Character'
+  const began = artist.began?.slice(0, 4)
+  const ended = artist.ended?.slice(0, 4)
+  // Nothing at all from MusicBrainz is not the same as still going.
+  const known = artist.kind || artist.country || artist.began || artist.disbanded
+  let status = 'Active'
+  if (artist.disbanded) {
+    if (solo) status = ended ? `Died ${ended}` : 'Died'
+    else status = ended ? `Split up in ${ended}` : 'Split up'
+  }
+  const lines = [
+    ['web', from],
+    ['status', known ? status : undefined],
+    ['flag', began && `${solo ? 'Born' : 'Formed'} ${began}`],
+  ] as const
+  return lines.map(
+    ([icon, text]) =>
+      text && (
+        <li key={icon} className="side-row">
+          <Glyph name={icon} />
+          <span className="side-name">{text}</span>
+        </li>
+      ),
+  )
+}
+
+// The kinds of MusicBrainz link that are shown. Bandcamp is among the places to buy, which the
+// server puts together.
+const otherLinks = [
+  ['songkick', 'Songkick', 'tour', 'Songkick tour dates'],
+  ['bandsintown', 'Bandsintown', 'tour', 'Bandsintown tour dates'],
+  ['official homepage', 'Official site', 'web', 'Official site'],
+  ['discogs', 'Discogs', 'disc', 'Discogs'],
+  ['wikidata', 'Wikidata', 'web', 'Wikidata'],
+  ['last.fm', 'Last.fm', 'listen', 'Last.fm'],
+] as const
+
+/** Saves what is particular to one artist. */
+function useArtistPrefs(id: number) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (overrides: Partial<Prefs>) =>
+      api(`/artists/${id}/preferences`, 'PUT', overrides),
+    onSuccess: () => {
+      for (const key of ['artist', 'new']) client.invalidateQueries({ queryKey: [key] })
+    },
+  })
+}
+
+function Follow({ page }: { page: ArtistPageData }) {
+  const save = useArtistPrefs(page.artist.id)
+  return (
+    <li>
+      <label className="side-row switch">
+        <Glyph name="new" />
+        <span className="side-name">Follow new releases</span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={page.prefs.follow}
+          disabled={save.isPending}
+          onChange={(e) => save.mutate({ ...page.overrides, follow: e.target.checked })}
+        />
+      </label>
+      <ErrorNote error={save.error} />
+    </li>
+  )
+}
+
+function ArtistSettings({ page }: { page: ArtistPageData }) {
+  const save = useArtistPrefs(page.artist.id)
+  const own = Object.keys(page.overrides).length > 0
+  return (
+    <details className="box fold">
+      <summary>Settings{own && ' (changed for this artist)'}</summary>
+      <div className="fold-body artist-prefs">
+        <PrefsFields
+          value={page.prefs}
+          onChange={(patch) => save.mutate({ ...page.overrides, ...patch })}
+          followShown
+        />
+        {own && (
+          <button disabled={save.isPending} onClick={() => save.mutate({})}>
+            Use my usual settings
+          </button>
+        )}
+        <ErrorNote error={save.error} />
+      </div>
+    </details>
+  )
+}
+
+/** Undoes adding an artist who has nothing in the collection. */
+function RemoveArtist({ id }: { id: number }) {
+  const client = useQueryClient()
+  const navigate = useNavigate()
+  const remove = useMutation({
+    mutationFn: () => api(`/artists/${id}`, 'DELETE'),
+    onSuccess: () => {
+      for (const key of ['artists', 'new']) client.invalidateQueries({ queryKey: [key] })
+      navigate({ to: '/artists' })
+    },
+  })
+  return (
+    <li>
+      <button className="side-row" disabled={remove.isPending} onClick={() => remove.mutate()}>
+        <Glyph name="person" />
+        <span className="side-name">Remove artist</span>
+      </button>
+      <ErrorNote error={remove.error} />
+    </li>
+  )
+}
+
+export function ArtistPage(): ReactNode {
+  const { id } = useParams({ from: '/artists/$id' })
+  const page = useQuery({
+    queryKey: ['artist', id],
+    queryFn: () => api<ArtistPageData>(`/artists/${id}`),
+    refetchInterval: (q) => {
+      const data = q.state.data
+      // The discography is fetched in the background the first time.
+      if (data?.artist.tracked && data.artist.mbid && !data.artist.fetched_at) return 4000
+      return whileCoversPend(data?.releases)
+    },
+  })
+  const albums = useAlbums({ sort: 'year', artist_id: Number(id) })
+  useTitle(page.data?.artist.name)
+  const statuses = useStatuses()
+  if (page.error) return <PageError error={page.error} />
+  if (!page.data) return <Loading />
+  const { artist, releases } = page.data
+  const missing = releases.filter((r) => r.album_id === null)
+  const owned = albums.data?.pages[0]?.total ?? 0
+  const status = (statusId: number | null) => statuses.data?.find((s) => s.id === statusId)?.name
+  // MusicBrainz often lists several of a kind; one of each is enough here.
+  const others = otherLinks.flatMap(([type, site, icon, name]) => {
+    const link = artist.links.find((l) => l.type === type)
+    return link
+      ? [
+          <SiteRow key={type} site={site} icon={icon} href={link.url}>
+            {name}
+          </SiteRow>,
+        ]
+      : []
+  })
+  // Newest first, so the first one already out is the latest.
+  const latest = releases.find((r) => r.date && !r.upcoming)
+  return (
+    <div className="album">
+      <div className="album-aside">
+        {artist.portrait_id && (
+          <figure className="portrait">
+            <Sleeve album={{ title: artist.name, cover_id: artist.portrait_id }} />
+            <figcaption>
+              <a href={artist.portrait_page ?? undefined} target="_blank" rel="noreferrer noopener">
+                Picture from {artist.portrait_credit}
+              </a>
+            </figcaption>
+          </figure>
+        )}
+        <div className="box side">
+          <ul aria-label="About this artist">
+            <About artist={artist} />
+            <li className="side-row">
+              <Glyph name="albums" />
+              <span className="side-name">{plural(owned, 'album')} in your collection</span>
+            </li>
+            {latest && (
+              <li className="side-row">
+                <Glyph name="date" />
+                <span className="side-name">Latest release {releaseDate(latest.date)}</span>
+              </li>
+            )}
+          </ul>
+          {(artist.tracked || (artist.added && owned === 0)) && (
+            <ul aria-label="Your choices">
+              {artist.tracked && <Follow page={page.data} />}
+              {artist.added && albums.data && owned === 0 && <RemoveArtist id={artist.id} />}
+            </ul>
+          )}
+          <ul aria-label="Elsewhere">
+            {page.data.buy.map((b) => (
+              <SiteRow key={b.store} site={b.store} href={b.url}>
+                {b.store}
+                {b.to === 'search' && lands.search}
+              </SiteRow>
+            ))}
+            {artist.mbid && (
+              <SiteRow
+                site="MusicBrainz"
+                icon="disc"
+                href={`https://musicbrainz.org/artist/${artist.mbid}`}
+              >
+                MusicBrainz
+              </SiteRow>
+            )}
+            {others}
+          </ul>
+        </div>
+        {artist.tracked && <ArtistSettings page={page.data} />}
+      </div>
+
+      <div className="album-main">
+        <header className="album-title">
+          <FittedTitle text={artist.name} />
+        </header>
+        <div className="artist-releases">
+      {owned > 0 && <h2 className="section-title">In your collection</h2>}
+      <AlbumGrid query={albums} showArtist={false} />
+
+      <section className="coming">
+        <h2>Not in your collection</h2>
+        {!artist.mbid ? (
+          <p className="quiet">
+            Releases are listed once this name is linked to an artist on MusicBrainz.
+          </p>
+        ) : !artist.tracked ? (
+          <p className="quiet">This artist is not followed.</p>
+        ) : !artist.fetched_at ? (
+          <p className="quiet">Waiting for MusicBrainz.</p>
+        ) : (artist.release_count ?? 0) > 1000 ? (
+          <p className="quiet">
+            MusicBrainz lists {artist.release_count?.toLocaleString()} releases for this artist,
+            which is too many to show.
+          </p>
+        ) : missing.length === 0 ? (
+          <p className="quiet">Nothing, going by your release settings.</p>
+        ) : (
+          <ul className="shelf">
+            {missing.map((r) => (
+              <li key={r.id}>
+                <ReleaseCard release={r}>
+                  <span className="card-sub">
+                    {releaseDate(r.date)}
+                    {releaseKind(r) !== 'Album' && `, ${releaseKind(r)}`}
+                  </span>
+                  <span className="card-sub">
+                    {[r.held && heldNames[r.held], status(r.status_id), r.wishlisted && 'Wishlisted']
+                      .filter(Boolean)
+                      .join(', ')}
+                  </span>
+                </ReleaseCard>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+        </div>
+      </div>
+    </div>
+  )
+}

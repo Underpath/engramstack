@@ -1,0 +1,49 @@
+name: engramstack
+
+services:
+  app:
+    build: .
+    image: engramstack:latest
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:8080"
+    environment:
+      DATABASE_URL: postgres://engramstack:${POSTGRES_PASSWORD:?set it in .env}@db:5432/engramstack
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # An email or URL MusicBrainz can reach you by. Matching stays off without it.
+      MUSICBRAINZ_CONTACT: ${MUSICBRAINZ_CONTACT:-}
+    volumes:
+      # Your music, read-only. The app never writes to it.
+      - ${MUSIC_DIR:?set it in .env}:/music:ro
+      - cache:/cache
+    # The user must be able to read the music share.
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    depends_on:
+      db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: engramstack
+      POSTGRES_DB: engramstack
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U engramstack"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  cache:
+  pgdata:
