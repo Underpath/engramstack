@@ -18,7 +18,7 @@ FROM alpine:3.24
 RUN adduser -D -H -u 1000 engramstack && mkdir -p /cache /music && chmod 0777 /cache
 COPY --from=server /app/target/release/engramstack /usr/local/bin/engramstack
 COPY --from=web /web/dist /app/web
-USER 1000:1000
+# Starts as root and at once becomes the owner of the music directory; see identity.rs.
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
   CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1

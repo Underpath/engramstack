@@ -1,4 +1,4 @@
-use engramstack::{AppState, MIGRATOR, api, config::Config, images, mb, notify, scan};
+use engramstack::{AppState, MIGRATOR, api, config::Config, identity, images, mb, notify, scan};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::EnvFilter;
 
@@ -8,6 +8,8 @@ fn main() -> anyhow::Result<()> {
     if args.get(1).map(String::as_str) == Some("image-worker") {
         std::process::exit(images::worker_main(&args[2..]));
     }
+    // Before any thread or file exists, so that nothing is left running or owned as root.
+    identity::drop_root()?;
     serve()
 }
 

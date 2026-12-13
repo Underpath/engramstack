@@ -3,7 +3,7 @@ name: engramstack
 services:
   app:
     build: .
-    image: engramstack:latest
+    image: ghcr.io/underpath/engramstack:latest
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:8080"
@@ -16,15 +16,16 @@ services:
       # Your music, read-only. The app never writes to it.
       - ${MUSIC_DIR:?set it in .env}:/music:ro
       - cache:/cache
-    # The user must be able to read the music share.
-    user: "${APP_UID:-1000}:${APP_GID:-1000}"
     depends_on:
       db:
         condition: service_healthy
     read_only: true
     tmpfs:
       - /tmp
+    # Only what it takes to hand the cache to the music's owner and become that user. All
+    # three are lost on the switch, before the app does anything.
     cap_drop: [ALL]
+    cap_add: [CHOWN, SETGID, SETUID]
     security_opt:
       - no-new-privileges:true
     mem_limit: 1g

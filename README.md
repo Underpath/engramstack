@@ -20,7 +20,9 @@ Needs Docker with Compose on the host.
 
 2. Copy `.env.example` to `.env` and set `MUSIC_DIR`, `POSTGRES_PASSWORD` and
    `MUSICBRAINZ_CONTACT` (see Matching).
-3. Start it: `docker compose up -d --build`
+3. Start it: `docker compose up -d`. This downloads the published image (x86 and ARM); add
+   `--build` to build it from the source instead. To update later:
+   `docker compose pull && docker compose up -d`.
 4. Open `http://<host>:8080` straight away and create the admin account. The first visitor
    becomes the admin.
 5. In Settings, add a library (a folder in your music directory) and choose who it belongs to.
@@ -32,8 +34,8 @@ If the share is mounted or remounted after the container started, restart the ap
 `docker compose restart app`. Until then it sees an empty folder, and scans stop without
 removing anything.
 
-The app runs as user 1000. If your share needs another user, set `APP_UID` and `APP_GID`
-before the first start, so the cover cache is writable.
+There is no user to set. The app runs as the user and group that own the music folder, or as
+1000 where that is root, and never as root itself. Restart it if the ownership changes.
 
 ## Scanning
 

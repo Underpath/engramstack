@@ -3,6 +3,7 @@ pub mod auth;
 pub mod config;
 pub mod discovery;
 pub mod error;
+pub mod identity;
 pub mod images;
 pub mod mb;
 pub mod notify;
