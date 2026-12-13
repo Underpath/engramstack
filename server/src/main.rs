@@ -21,7 +21,7 @@ async fn serve() -> anyhow::Result<()> {
     let cfg = Config::from_env()?;
     let db = PgPoolOptions::new()
         .max_connections(10)
-        .connect(&cfg.database_url)
+        .connect_with(cfg.database.clone())
         .await?;
     MIGRATOR.run(&db).await?;
     tokio::fs::create_dir_all(cfg.cache_dir.join("images")).await?;

@@ -1,20 +1,12 @@
-name: engramstack
-
 services:
   app:
-    build: .
     image: ghcr.io/underpath/engramstack:latest
     restart: unless-stopped
     ports:
-      - "${PORT:-8080}:8080"
-    environment:
-      DATABASE_URL: postgres://engramstack:${POSTGRES_PASSWORD:?set it in .env}@db:5432/engramstack
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
-      # An email or URL MusicBrainz can reach you by. Matching stays off without it.
-      MUSICBRAINZ_CONTACT: ${MUSICBRAINZ_CONTACT:-}
+      - "${PORT:-25282}:25282"
+    env_file: stack.env
     volumes:
-      # Your music, read-only. The app never writes to it.
-      - ${MUSIC_DIR:?set it in .env}:/music:ro
+      - /mnt/music:/music:ro # your music folder on the left
       - cache:/cache
     depends_on:
       db:
@@ -22,10 +14,8 @@ services:
     read_only: true
     tmpfs:
       - /tmp
-    # Only what it takes to hand the cache to the music's owner and become that user. All
-    # three are lost on the switch, before the app does anything.
     cap_drop: [ALL]
-    cap_add: [CHOWN, SETGID, SETUID]
+    cap_add: [CHOWN, SETGID, SETUID] # given up once the app has switched to its user
     security_opt:
       - no-new-privileges:true
     mem_limit: 1g
@@ -33,10 +23,9 @@ services:
   db:
     image: postgres:17-alpine
     restart: unless-stopped
+    env_file: stack.env
     environment:
       POSTGRES_USER: engramstack
-      POSTGRES_DB: engramstack
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

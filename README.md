@@ -18,17 +18,18 @@ Needs Docker with Compose on the host.
    //nas/music /mnt/music cifs ro,credentials=/etc/smb-music.cred,uid=1000,gid=1000,iocharset=utf8,_netdev,nofail 0 0
    ```
 
-2. Copy `.env.example` to `.env` and set `MUSIC_DIR`, `POSTGRES_PASSWORD` and
+2. In `docker-compose.yml`, set the music folder: the left side of `/mnt/music:/music:ro`.
+   Then copy `stack.env.example` to `stack.env` and set `POSTGRES_PASSWORD` and
    `MUSICBRAINZ_CONTACT` (see Matching).
-3. Start it: `docker compose up -d`. This downloads the published image (x86 and ARM); add
-   `--build` to build it from the source instead. To update later:
-   `docker compose pull && docker compose up -d`.
-4. Open `http://<host>:8080` straight away and create the admin account. The first visitor
-   becomes the admin.
+3. Start it: `docker compose --env-file stack.env up -d`. This downloads the published image
+   (x86 and ARM). To update later, run `docker compose pull` and then the same command. In
+   Portainer, enter the variables on the stack's page: it writes `stack.env` itself.
+4. Open `http://<host>:25282` (or the `PORT` you set in `stack.env`) straight away
+   and create the admin account. The first visitor becomes the admin.
 5. In Settings, add a library (a folder in your music directory) and choose who it belongs to.
 
-Keep it on your LAN or VPN. It serves plain HTTP; put it behind a TLS proxy (and set
-`COOKIE_SECURE=true`) before exposing it any further.
+Keep it on your LAN or VPN. It serves plain HTTP; put it behind a TLS proxy before exposing it
+any further, and set `COOKIE_SECURE=true` in `stack.env`.
 
 If the share is mounted or remounted after the container started, restart the app:
 `docker compose restart app`. Until then it sees an empty folder, and scans stop without
@@ -108,13 +109,15 @@ say how to reach whoever runs it. Put an email address or URL in `MUSICBRAINZ_CO
 sent with each request. Without it, matching is off. The app needs outgoing HTTPS to
 musicbrainz.org, coverartarchive.org, archive.org, theaudiodb.com and r2.theaudiodb.com.
 
-- Albums tagged with MusicBrainz release IDs (Picard does this) match on the ID.
+- Albums tagged with MusicBrainz release IDs (Picard does this) match on the ID, up to 100 to a
+  request. Their track credits follow afterwards, one album at a time.
 - Others are searched for by title and artist, and accepted only if the title, artist, track
   count and track names all agree. The rest appear under Review.
 - On an album page you can pick another edition, search, paste a release address, or say it
   is not on MusicBrainz. Your choice is kept through rescans.
-- Matching runs in the background at about one request a second, so a few thousand albums
-  take a couple of hours. Progress is in Settings.
+- Matching runs in the background at about one request a second. Tagged albums are matched in
+  minutes; the artists' releases, credits and other editions of a few thousand albums take a few
+  hours more. Progress is in Settings.
 - A matched album that MusicBrainz credits to several artists is filed under each of them, and
   each is followed. Stop following one in that artist's settings. The line under the cover stays
   as your tags have it.
@@ -140,7 +143,9 @@ docker compose exec db pg_dump -U engramstack engramstack > engramstack.sql
 
 ## Development
 
-Everything runs in containers. Server tests need a throwaway Postgres:
+Everything runs in containers. To run your own build, `docker build -t
+ghcr.io/underpath/engramstack .` and then `docker compose --env-file stack.env up -d`. Server tests
+need a throwaway Postgres:
 
 ```
 docker network create es-test

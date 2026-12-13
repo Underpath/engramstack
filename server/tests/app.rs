@@ -63,7 +63,7 @@ impl App {
         let dir = TempDir::new().unwrap();
         std::fs::create_dir_all(dir.path().join("music")).unwrap();
         let cfg = Config {
-            database_url: url,
+            database: url.parse().expect("database address"),
             music_root: dir.path().join("music"),
             cache_dir: dir.path().join("cache"),
             static_dir: dir.path().join("web"),
@@ -713,6 +713,26 @@ mod fake {
             return busy;
         }
         let online = online.lock().unwrap();
+        if let Some(query) = q.get("query").filter(|q| q.starts_with("reid:")) {
+            // Search results say what a release is, but not what is on it.
+            let found: Vec<Value> = online
+                .releases
+                .iter()
+                .filter(|r| query.contains(r["id"].as_str().unwrap()))
+                .map(|r| {
+                    let mut r = r.clone();
+                    for medium in r["media"].as_array_mut().unwrap() {
+                        medium.as_object_mut().unwrap().remove("tracks");
+                    }
+                    r["release-group"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("first-release-date");
+                    r
+                })
+                .collect();
+            return Json(json!({"releases": found})).into_response();
+        }
         let found: Vec<&Value> = online
             .releases
             .iter()
@@ -915,6 +935,69 @@ async fn tagged_albums_match_without_help() {
     app.run_jobs().await;
     assert_eq!(online.lock().unwrap().requests.len(), asked);
     assert_eq!(app.album_titled(&admin, "Tagged").await["cover_id"], cover);
+}
+
+#[tokio::test]
+async fn many_tagged_albums_are_matched_in_one_request() {
+    let online = fake::Shared::default();
+    {
+        let mut o = online.lock().unwrap();
+        o.releases
+            .push(fake::release(1, 50, "First", "The Band", &["Dawn"]));
+        o.releases
+            .push(fake::release(2, 51, "Second", "The Band", &["Dusk"]));
+    }
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    // The third names a release MusicBrainz does not have.
+    for (title, song, n) in [
+        ("First", "Dawn", 1),
+        ("Second", "Dusk", 2),
+        ("Third", "Noon", 3),
+    ] {
+        album_files(
+            &app.music().join("mine").join(title),
+            title,
+            "The Band",
+            &[song],
+            &[(ItemKey::MusicBrainzReleaseId, &fake::id(n))],
+        );
+    }
+    app.library(&admin, "mine").await;
+    while scan::run_next(&app.state).await.unwrap() {}
+    let asked = || online.lock().unwrap().requests.clone();
+
+    // One step settles both known releases, before any is looked up on its own.
+    assert!(mb::run_next(&app.state, mb::MATCHING).await.unwrap());
+    assert_eq!(asked().len(), 1);
+    assert!(asked()[0].starts_with("search reid:("));
+    for title in ["First", "Second"] {
+        let album = app.album_titled(&admin, title).await;
+        let found = app.match_of(&admin, &album).await;
+        assert_eq!(found["state"], "matched");
+        assert_eq!(found["source"], "tags");
+        assert_eq!(album["release_type"], "album");
+        assert_eq!(album["tracks"][0]["composer"], Value::Null);
+    }
+
+    app.run_jobs().await;
+    for title in ["First", "Second"] {
+        let album = app.album_titled(&admin, title).await;
+        assert_eq!(album["tracks"][0]["composer"], "Clara Composer");
+    }
+    let third = app.album_titled(&admin, "Third").await;
+    assert_ne!(app.match_of(&admin, &third).await["state"], "matched");
+    let lookups = |n: u32| {
+        let wanted = format!("release {}", fake::id(n));
+        asked().iter().filter(|r| **r == wanted).count()
+    };
+    assert_eq!((lookups(1), lookups(2), lookups(3)), (1, 1, 1));
+    assert_eq!(
+        asked().iter().filter(|r| r.contains("reid:")).count(),
+        1,
+        "{:?}",
+        asked()
+    );
 }
 
 #[tokio::test]

@@ -17,6 +17,12 @@ use score::Local;
 /// Lower runs first.
 const URGENT: i32 = 0;
 const MATCH: i32 = 10;
+/// An album whose ID a batch could not settle, to be looked up on its own.
+const MATCH_ALONE: i32 = 11;
+/// Tracks and credits of an album already matched.
+const DETAILS: i32 = 28;
+/// How many releases one search can name.
+const BATCH: i64 = 100;
 /// A cover someone is looking at right now.
 const WANTED_COVER: i32 = 5;
 const COVER: i32 = 20;
@@ -32,7 +38,7 @@ const REFRESH_DAYS: i32 = 3;
 const MAX_ATTEMPTS: i32 = 8;
 const MAX_CANDIDATES: usize = 8;
 
-pub const MATCHING: &[&str] = &["match", "artist", "editions"];
+pub const MATCHING: &[&str] = &["match", "artist", "details", "editions"];
 pub const COVERS: &[&str] = &["options", "cover", "rgcover", "portrait"];
 /// How many editions are asked for a cover, and how many different ones are offered.
 const COVER_PROBES: i64 = 24;
@@ -442,32 +448,8 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
             if updated.rows_affected() == 0 {
                 return Ok(());
             }
-            store::identify_artist(db, album_id, &release).await?;
-            // The match can name artists the files did not, and they are followed too.
-            discovery::track_artists(db).await?;
-            schedule_artists(db).await?;
-            discovery::clear_wishlist(db).await?;
-            sqlx::query(
-                "INSERT INTO jobs (kind, ref, priority) SELECT 'editions', id, $2 \
-                 FROM mb_release_groups WHERE id = $1 AND (editions_fetched_at IS NULL \
-                   OR editions_fetched_at < now() - interval '30 days') \
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(release.release_group.as_ref().map(|g| g.id.as_str()))
-            .bind(EDITIONS)
-            .execute(db)
-            .await?;
-            sqlx::query(
-                "INSERT INTO jobs (kind, ref, priority) SELECT 'cover', id::text, $2 \
-                 FROM albums WHERE id = $1 AND (cover_id IS NULL OR EXISTS \
-                   (SELECT 1 FROM user_settings WHERE cover_order <> 'disk')) \
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(album_id)
-            .bind(COVER)
-            .execute(db)
-            .await?;
-            state.cover_wake.notify_one();
+            follow_up(state, album_id, &release).await?;
+            follow_artists(state).await?;
         }
         outcome => {
             let (candidates, note) = match outcome {
@@ -491,6 +473,139 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
             .execute(db)
             .await?;
         }
+    }
+    Ok(())
+}
+
+/// What a newly matched album sets off.
+async fn follow_up(state: &AppState, album_id: i64, release: &Release) -> Result<(), sqlx::Error> {
+    let db = &state.db;
+    store::identify_artist(db, album_id, release).await?;
+    sqlx::query(
+        "INSERT INTO jobs (kind, ref, priority) SELECT 'editions', id, $2 \
+         FROM mb_release_groups WHERE id = $1 AND (editions_fetched_at IS NULL \
+           OR editions_fetched_at < now() - interval '30 days') \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(release.release_group.as_ref().map(|g| g.id.as_str()))
+    .bind(EDITIONS)
+    .execute(db)
+    .await?;
+    sqlx::query(
+        "INSERT INTO jobs (kind, ref, priority) SELECT 'cover', id::text, $2 \
+         FROM albums WHERE id = $1 AND (cover_id IS NULL OR EXISTS \
+           (SELECT 1 FROM user_settings WHERE cover_order <> 'disk')) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(album_id)
+    .bind(COVER)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The match can name artists the files did not, and they are followed too. Done once for
+/// however many albums were just matched.
+async fn follow_artists(state: &AppState) -> Result<(), sqlx::Error> {
+    discovery::track_artists(&state.db).await?;
+    schedule_artists(&state.db).await?;
+    discovery::clear_wishlist(&state.db).await?;
+    state.cover_wake.notify_one();
+    Ok(())
+}
+
+/// Settles many albums tagged with release IDs in one request. Returns false, having done
+/// nothing, when there are too few to be worth it: a single lookup then learns everything.
+async fn match_batch(state: &AppState, client: &Client) -> Result<bool, sqlx::Error> {
+    let db = &state.db;
+    let waiting: Vec<(i64, i64, String, i32)> = sqlx::query_as(
+        "SELECT j.id, a.id, lower(a.release_mbid), m.rev FROM jobs j \
+           JOIN albums a ON a.id::text = j.ref JOIN album_matches m ON m.album_id = a.id \
+         WHERE j.kind = 'match' AND j.priority = $1 AND j.run_after <= now() \
+           AND m.state = 'pending' AND m.wanted_release IS NULL AND a.missing_since IS NULL \
+           AND a.release_mbid ~* '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' \
+         ORDER BY j.id LIMIT $2",
+    )
+    .bind(MATCH)
+    .bind(BATCH)
+    .fetch_all(db)
+    .await?;
+    if waiting.len() < 2 {
+        return Ok(false);
+    }
+    let jobs: Vec<i64> = waiting.iter().map(|w| w.0).collect();
+    let ids: Vec<&str> = waiting.iter().map(|w| w.2.as_str()).collect();
+    let releases = match client.releases_by_id(&ids).await {
+        Ok(releases) => releases,
+        // Busy is only a wait. Anything else is left to the single lookups, which know when
+        // to give up.
+        Err(FetchError::Busy) => {
+            sqlx::query(
+                "UPDATE jobs SET run_after = now() + interval '1 minute' WHERE id = ANY($1)",
+            )
+            .bind(&jobs)
+            .execute(db)
+            .await?;
+            return Ok(true);
+        }
+        Err(e) => {
+            tracing::debug!(
+                "a batch of {} albums will be looked up singly: {e}",
+                jobs.len()
+            );
+            Vec::new()
+        }
+    };
+    for (job, album_id, id, rev) in &waiting {
+        let found = releases
+            .iter()
+            .find(|r| &r.id == id && r.release_group.is_some());
+        let Some(release) = found else {
+            sqlx::query("UPDATE jobs SET priority = $2 WHERE id = $1")
+                .bind(job)
+                .bind(MATCH_ALONE)
+                .execute(db)
+                .await?;
+            continue;
+        };
+        store::summary(db, release).await?;
+        let updated = sqlx::query(
+            "UPDATE album_matches SET state = 'matched', source = 'tags', release_id = $2, \
+               candidates = '[]', note = NULL, cover_id = NULL, cover_checked_at = NULL \
+             WHERE album_id = $1 AND rev = $3 AND state = 'pending'",
+        )
+        .bind(album_id)
+        .bind(&release.id)
+        .bind(rev)
+        .execute(db)
+        .await?;
+        // A person decided in the meantime, and their job stays.
+        if updated.rows_affected() == 0 {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO jobs (kind, ref, priority) VALUES ('details', $1, $2) \
+             ON CONFLICT DO NOTHING",
+        )
+        .bind(&release.id)
+        .bind(DETAILS)
+        .execute(db)
+        .await?;
+        follow_up(state, *album_id, release).await?;
+        sqlx::query("DELETE FROM jobs WHERE id = $1 AND priority = $2")
+            .bind(job)
+            .bind(MATCH)
+            .execute(db)
+            .await?;
+    }
+    follow_artists(state).await?;
+    Ok(true)
+}
+
+async fn fetch_details(state: &AppState, client: &Client, id: &str) -> Result<(), JobError> {
+    let release = client.release(id).await?;
+    if release.release_group.is_some() {
+        store::full_release(&state.db, &release).await?;
     }
     Ok(())
 }
@@ -819,20 +934,24 @@ pub async fn run_next(state: &AppState, kinds: &[&str]) -> Result<bool, sqlx::Er
     let Some(client) = state.mb.clone() else {
         return Ok(false);
     };
-    let job: Option<(i64, String, String, i32, i32)> = sqlx::query_as(
-        "SELECT id, kind, ref, attempts, rev FROM jobs WHERE kind = ANY($1) AND run_after <= now() \
+    let job: Option<(i64, String, String, i32, i32, i32)> = sqlx::query_as(
+        "SELECT id, kind, ref, attempts, rev, priority FROM jobs WHERE kind = ANY($1) AND run_after <= now() \
          ORDER BY priority, run_after, id LIMIT 1",
     )
     .bind(kinds)
     .fetch_optional(&state.db)
     .await?;
-    let Some((id, kind, subject, attempts, rev)) = job else {
+    let Some((id, kind, subject, attempts, rev, priority)) = job else {
         return Ok(false);
     };
+    if kind == "match" && priority == MATCH && match_batch(state, &client).await? {
+        return Ok(true);
+    }
     let album = subject.parse::<i64>().unwrap_or(0);
     let result = match kind.as_str() {
         "match" => match_album(state, &client, album).await,
         "editions" => fetch_editions(state, &client, &subject).await,
+        "details" => fetch_details(state, &client, &subject).await,
         "artist" => fetch_artist(state, &client, album).await,
         "rgcover" => fetch_group_cover(state, &client, &subject).await,
         "options" => fetch_cover_options(state, &client, album).await,

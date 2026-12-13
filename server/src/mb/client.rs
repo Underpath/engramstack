@@ -386,6 +386,16 @@ impl Client {
         .await
     }
 
+    /// Several releases at once, as a search by ID gives them: enough to say what an album is,
+    /// without tracks, credits or links. IDs it does not know are simply left out.
+    pub async fn releases_by_id(&self, ids: &[&str]) -> Result<Vec<Release>, FetchError> {
+        let query = format!("reid:({})", ids.join(" OR "));
+        let found: Releases = self
+            .get("/release", &[("query", &query), ("limit", "100")])
+            .await?;
+        Ok(found.releases)
+    }
+
     /// The official editions of a release group, with their tracks and store links.
     pub async fn editions(&self, release_group: &str) -> Result<Vec<Release>, FetchError> {
         let mut releases = Vec::new();

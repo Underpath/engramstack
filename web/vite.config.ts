@@ -3,5 +3,5 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  server: { proxy: { '/api': process.env.API_URL ?? 'http://localhost:8080' } },
+  server: { proxy: { '/api': process.env.API_URL ?? 'http://localhost:25282' } },
 })

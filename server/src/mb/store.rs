@@ -193,6 +193,29 @@ pub async fn full_release(db: &PgPool, release: &Release) -> Result<(), sqlx::Er
     tx.commit().await
 }
 
+/// Stores a release as a search gives it, leaving alone what is already known about its group.
+/// The full lookup that follows adds the tracks, and the date the group first came out.
+pub async fn summary(db: &PgPool, release: &Release) -> Result<(), sqlx::Error> {
+    let Some(group) = &release.release_group else {
+        return Err(sqlx::Error::Protocol("release without a group".into()));
+    };
+    let mut tx = db.begin().await?;
+    let secondary: Vec<String> = group.secondary_types.iter().map(|s| text(s)).collect();
+    sqlx::query(
+        "INSERT INTO mb_release_groups (id, title, artist_credit, primary_type, secondary_types) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(&group.id)
+    .bind(text(&group.title))
+    .bind(text(&credit_name(&release.artist_credit)))
+    .bind(optional(group.primary_type.as_deref()))
+    .bind(secondary)
+    .execute(&mut *tx)
+    .await?;
+    edition(&mut tx, release, &group.id).await?;
+    tx.commit().await
+}
+
 /// Gives the album's artist their MusicBrainz ID when the release clearly names them.
 pub async fn identify_artist(
     db: &PgPool,

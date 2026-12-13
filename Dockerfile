@@ -19,7 +19,7 @@ RUN adduser -D -H -u 1000 engramstack && mkdir -p /cache /music && chmod 0777 /c
 COPY --from=server /app/target/release/engramstack /usr/local/bin/engramstack
 COPY --from=web /web/dist /app/web
 # Starts as root and at once becomes the owner of the music directory; see identity.rs.
-EXPOSE 8080
+EXPOSE 25282
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
-  CMD wget -qO /dev/null http://127.0.0.1:8080/api/health || exit 1
+  CMD wget -qO /dev/null http://127.0.0.1:25282/api/health || exit 1
 CMD ["engramstack"]
