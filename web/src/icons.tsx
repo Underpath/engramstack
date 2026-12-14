@@ -38,6 +38,7 @@ const glyphs = {
   up: 'M12 20V5M6 11l6-6 6 6',
   star: 'M12 3l2.3 5.4 5.7.5-4.3 3.8 1.3 5.6-5-2.9-5 2.9 1.3-5.6L4 8.9l5.7-.5z',
   folder: 'M3 6h6l2 2h10v11H3z',
+  next: 'M9 6l6 6-6 6',
   server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
   warn: 'M12 4l9 16H3zM12 10v4M12 17v.5',
   scan: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',

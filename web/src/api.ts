@@ -77,6 +77,7 @@ export type Artist = {
 export type Scan = {
   status: 'queued' | 'running' | 'done' | 'aborted' | 'failed'
   files_seen: number
+  files_checked: number
   files_read: number
   files_removed: number
   message: string | null

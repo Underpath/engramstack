@@ -206,6 +206,7 @@ pub async fn save_settings(
 pub struct Scan {
     status: String,
     files_seen: i32,
+    files_checked: i32,
     files_read: i32,
     files_removed: i32,
     message: Option<String>,
@@ -279,7 +280,7 @@ pub async fn libraries(user: User, State(state): State<AppState>) -> ApiResult<J
                 .fetch_all(&state.db)
                 .await?;
         let scan: Option<Scan> = sqlx::query_as(
-            "SELECT status, files_seen, files_read, files_removed, message, finished_at \
+            "SELECT status, files_seen, files_checked, files_read, files_removed, message, finished_at \
              FROM scan_runs WHERE library_id = $1 ORDER BY id DESC LIMIT 1",
         )
         .bind(id)

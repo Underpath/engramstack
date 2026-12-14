@@ -323,6 +323,12 @@ async fn scans_group_albums_and_only_read_changes() {
     let libs = app.get("/api/libraries", &admin).await;
     assert_eq!(libs[0]["scan"]["status"], "done");
     assert_eq!(libs[0]["scan"]["files_read"], 0);
+    // Unchanged files count as progress through the scan.
+    assert_eq!(
+        libs[0]["scan"]["files_checked"],
+        libs[0]["scan"]["files_seen"]
+    );
+    assert_ne!(libs[0]["scan"]["files_checked"], 0);
     assert_eq!(libs[0]["albums"], 3);
 
     // Retagging replaces the album instead of leaving a missing ghost behind.

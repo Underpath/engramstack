@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearch } from '@tanstack/react-router'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, type Library, type Prefs, type Settings, type User } from '../api'
 import { CoverOrder } from '../covers'
 import { Glyph } from '../icons'
@@ -9,7 +9,7 @@ import { prefsBoxes } from '../prefs'
 import { isScanning, useLibraries, useMatching, useSession } from '../queries'
 import { timestamp, useStatuses } from '../releases'
 import { Action, Box, Field, Fold, Row } from '../rows'
-import { ErrorNote, Loading, useTitle } from '../ui'
+import { ErrorNote, Loading, useModal, useTitle } from '../ui'
 
 /** A mutation that refreshes the named queries when it succeeds. */
 function useAction<T>(fn: (input: T) => Promise<unknown>, ...refresh: string[]) {
@@ -255,7 +255,9 @@ function scanSummary(l: Library) {
   if (!scan) return 'Not scanned yet.'
   if (scan.status === 'queued') return 'Waiting to scan.'
   if (scan.status === 'running')
-    return `Scanning: ${scan.files_read.toLocaleString()} files read.`
+    return scan.files_seen === 0
+      ? 'Scanning: finding files.'
+      : `Scanning: ${scan.files_checked.toLocaleString()} of ${scan.files_seen.toLocaleString()} files.`
   const when = scan.finished_at ? timestamp(scan.finished_at) : ''
   if (scan.status === 'aborted') return `Scan stopped ${when}.`
   if (scan.status === 'failed') return `Scan failed ${when}.`
@@ -432,7 +434,7 @@ function AddMusic({ user }: { user: User }) {
   const done = () => setAdding(undefined)
   return (
     <Box title="Add music">
-      {!adding && (
+      {adding !== 'server' && (
         <ul>
           {user.is_admin && (
             <Action icon="more" onClick={() => setAdding('folder')}>
@@ -498,12 +500,18 @@ function ServerForm({ library: l, done }: { library?: Library; done: () => void 
   )
 }
 
+/** Browses the music directory one folder at a time, and adds the one that is open. */
 function AddLibrary({ me, done }: { me: User; done: () => void }) {
+  const { dialog, modal } = useModal(done)
   const [path, setPath] = useState('')
+  const [filter, setFilter] = useState('')
+  const list = useRef<HTMLDivElement>(null)
   const folders = useQuery({
     queryKey: ['folders', path],
     queryFn: () => api<string[]>(`/folders?path=${encodeURIComponent(path)}`),
   })
+  const libraries = useLibraries()
+  const added = new Set(libraries.data?.filter((l) => l.kind === 'folder').map((l) => l.path))
   const add = useAction(
     async (form: FormData) => {
       await api('/libraries', 'POST', { name: form.get('name'), path, members: members(form) })
@@ -512,52 +520,116 @@ function AddLibrary({ me, done }: { me: User; done: () => void }) {
     'libraries',
   )
   const parts = path ? path.split('/') : []
+  const found = folders.data?.filter((name) =>
+    name.toLocaleLowerCase().includes(filter.toLocaleLowerCase()),
+  )
+  const go = (to: string) => {
+    setPath(to)
+    setFilter('')
+    add.reset()
+  }
+  // The row that was pressed has gone: keep the keyboard in the list.
+  useEffect(() => list.current!.focus(), [path])
+  const where = ['Music', ...parts].join(' / ')
+
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        add.mutate(new FormData(e.currentTarget))
-      }}
-    >
-      <fieldset>
-        <legend>Folder</legend>
-        <p className="crumbs">
-          <button type="button" onClick={() => setPath('')}>
-            Music directory
-          </button>
-          {parts.map((part, i) => (
-            <button key={i} type="button" onClick={() => setPath(parts.slice(0, i + 1).join('/'))}>
+    <dialog {...modal} className="picker" aria-labelledby="picker-title">
+      <header>
+        <h2 id="picker-title">Choose a folder</h2>
+        <nav className="trail" aria-label="Where you are">
+          {['Music', ...parts].map((part, i) => (
+            <button
+              key={i}
+              type="button"
+              aria-current={i === parts.length ? 'location' : undefined}
+              onClick={() => go(parts.slice(0, i).join('/'))}
+            >
               {part}
             </button>
           ))}
-        </p>
+        </nav>
+        <div className="picker-bar">
+          <button
+            type="button"
+            aria-label="Up one folder"
+            disabled={!path}
+            onClick={() => go(parts.slice(0, -1).join('/'))}
+          >
+            <Glyph name="up" />
+          </button>
+          <input
+            type="search"
+            aria-label="Find a folder here"
+            placeholder="Find a folder here"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+        </div>
+      </header>
+      <div className="picker-list" ref={list} tabIndex={-1} key={path}>
         <ErrorNote error={folders.error} />
-        <ul className="folders">
-          {folders.data?.map((name) => (
-            <li key={name}>
-              <button type="button" onClick={() => setPath(path ? `${path}/${name}` : name)}>
-                {name}
-              </button>
-            </li>
-          ))}
+        {folders.isPending && <Loading />}
+        {found?.length === 0 && (
+          <p className="quiet">
+            {filter
+              ? 'No folder here has that in its name.'
+              : 'No folders inside. Everything here will be scanned.'}
+          </p>
+        )}
+        <ul>
+          {found?.map((name) => {
+            const to = path ? `${path}/${name}` : name
+            return (
+              <li key={name}>
+                <button type="button" onClick={() => go(to)}>
+                  <Glyph name="folder" />
+                  <span>{name}</span>
+                  {added.has(to) ? <small>Already added</small> : <Glyph name="next" />}
+                </button>
+              </li>
+            )
+          })}
         </ul>
-        <p className="quiet">The folder shown above, with everything inside it, will be scanned.</p>
-      </fieldset>
-      <label>
-        Name
-        <input name="name" key={path} defaultValue={parts.at(-1) ?? 'Music'} maxLength={80} required />
-      </label>
-      <Members me={me} selected={[me.id]} />
-      <ErrorNote error={add.error} />
-      <div className="actions">
-        <button className="primary" disabled={add.isPending}>
-          Add and scan
-        </button>
-        <button type="button" onClick={done}>
-          Cancel
-        </button>
       </div>
-    </form>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          add.mutate(new FormData(e.currentTarget))
+        }}
+      >
+        <p>
+          {added.has(path) ? (
+            <>
+              <strong>{where}</strong> is already a library.
+            </>
+          ) : (
+            <>
+              Scan <strong>{where}</strong> and everything inside it.
+            </>
+          )}
+        </p>
+        <label>
+          Name
+          <input
+            name="name"
+            key={path}
+            defaultValue={parts.at(-1) ?? 'Music'}
+            maxLength={80}
+            required
+          />
+        </label>
+        <Members me={me} selected={[me.id]} />
+        <ErrorNote error={add.error} />
+        <div className="actions">
+          <button className="primary" disabled={add.isPending || added.has(path)}>
+            Add and scan
+          </button>
+          <button type="button" onClick={() => dialog.current!.close()}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 

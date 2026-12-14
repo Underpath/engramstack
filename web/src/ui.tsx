@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, type RefObject, useRef, type MouseEvent } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from './api'
@@ -81,4 +81,30 @@ export function useDismiss(open: boolean, box: RefObject<HTMLElement | null>, cl
       document.removeEventListener('keydown', escape)
     }
   })
+}
+
+/** A dialog shown over the page as soon as it is rendered. Escape or a press outside closes it. */
+export function useModal(onClose: () => void) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  // A press that starts inside and ends outside, as when selecting text, does not dismiss.
+  const pressedOutside = useRef(false)
+  const outside = (e: MouseEvent) => {
+    const box = dialog.current!.getBoundingClientRect()
+    return (
+      e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom
+    )
+  }
+  useEffect(() => {
+    if (!dialog.current!.open) dialog.current!.showModal()
+  }, [])
+  const modal = {
+    ref: dialog,
+    onClose,
+    onPointerDown: (e: MouseEvent) => void (pressedOutside.current = outside(e)),
+    // Enter on a button reports no position, and is not a click outside.
+    onClick: (e: MouseEvent) => {
+      if (pressedOutside.current && e.detail > 0 && outside(e)) dialog.current!.close()
+    },
+  }
+  return { dialog, modal }
 }

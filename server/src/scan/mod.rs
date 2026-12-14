@@ -7,7 +7,7 @@ pub mod walk;
 use std::{
     collections::{HashMap, HashSet},
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use lofty::config::{GlobalOptions, apply_global_options};
@@ -396,6 +396,50 @@ pub(crate) async fn apply(
     Ok(removed)
 }
 
+/// Records how far a scan has got, often enough to watch but not once a file.
+pub(crate) struct Progress {
+    run_id: i64,
+    written: Instant,
+}
+
+impl Progress {
+    pub(crate) fn new(run_id: i64) -> Self {
+        Self {
+            run_id,
+            written: Instant::now(),
+        }
+    }
+
+    pub(crate) async fn report(
+        &mut self,
+        db: &PgPool,
+        checked: usize,
+        read: i32,
+    ) -> Result<(), sqlx::Error> {
+        if self.written.elapsed() < Duration::from_millis(500) {
+            return Ok(());
+        }
+        self.finish(db, checked, read).await
+    }
+
+    /// Records it now, however recently the last time was.
+    pub(crate) async fn finish(
+        &mut self,
+        db: &PgPool,
+        checked: usize,
+        read: i32,
+    ) -> Result<(), sqlx::Error> {
+        self.written = Instant::now();
+        sqlx::query("UPDATE scan_runs SET files_checked = $2, files_read = $3 WHERE id = $1")
+            .bind(self.run_id)
+            .bind(checked as i32)
+            .bind(read)
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+}
+
 pub async fn scan(
     state: &AppState,
     run_id: i64,
@@ -458,7 +502,9 @@ pub async fn scan(
     }
 
     let mut read = 0;
-    for (rel, stat) in &found.audio {
+    let mut progress = Progress::new(run_id);
+    for (checked, (rel, stat)) in found.audio.iter().enumerate() {
+        progress.report(db, checked, read).await?;
         if known.get(rel).is_some_and(|(k, _)| k == stat) {
             continue;
         }
@@ -477,14 +523,8 @@ pub async fn scan(
             }
             Err(why) => store_error(state, library_id, rel, &why).await?,
         }
-        if read % 25 == 0 {
-            sqlx::query("UPDATE scan_runs SET files_read = $2 WHERE id = $1")
-                .bind(run_id)
-                .bind(read)
-                .execute(db)
-                .await?;
-        }
     }
+    progress.finish(db, found.audio.len(), read).await?;
 
     let known_covers = known_covers(db, library_id).await?;
     for (rel, stat) in &found.covers {

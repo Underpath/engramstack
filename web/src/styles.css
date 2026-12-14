@@ -165,7 +165,7 @@ label.switch { display: inline-flex; align-items: center; gap: 10px; min-height:
 .search { position: relative; display: block; margin-left: auto; align-self: center; width: min(100%, 320px); }
 .search > input { width: 100%; min-height: 36px; }
 .results { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: min(420px, calc(100vw - 2 * var(--edge))); max-height: min(70vh, 640px); overflow: auto; padding: 4px 14px 14px; background: var(--solid); border: 1px solid var(--rule); border-radius: 10px; box-shadow: 0 16px 40px var(--shade); }
-.results button, button.pick, .folders button { background: transparent; }
+.results button, button.pick { background: transparent; }
 .results h3 { margin: 12px 0 4px; color: var(--quiet); }
 .results a { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: center; gap: 12px; padding: 5px 0; color: var(--ink); text-decoration: none; }
 .results a:hover, .results a:focus-visible { text-decoration: underline; }
@@ -312,15 +312,32 @@ a.chip:hover { border-color: var(--quiet); }
 .tracks li:last-child { border-bottom: 0; }
 
 /* Settings */
-.actions, .crumbs { display: flex; flex-wrap: wrap; gap: 8px; }
-.folders { display: flex; flex-wrap: wrap; gap: 6px; max-height: 240px; overflow: auto; margin: 8px 0; }
-.folders button { font-weight: 400; border-color: var(--rule); background: var(--panel); }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .issues { width: 100%; max-height: 320px; overflow: auto; }
 .issues li { display: grid; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 0.875rem; overflow-wrap: anywhere; }
 
 /* Sign in */
-.signin { max-width: 420px; margin: 0 auto; padding-top: 12vh; display: grid; gap: 16px; }
+.signin { min-height: 100dvh; display: grid; align-content: center; justify-items: start; padding: 24px clamp(16px, 9vw, 160px); }
+.signin-box { width: min(400px, 100%); display: grid; gap: 20px; padding: 32px; background: color-mix(in srgb, var(--solid) 78%, transparent); backdrop-filter: blur(28px) saturate(1.4); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 30px 80px var(--shade); }
+.signin header { display: flex; align-items: center; gap: 14px; }
+.signin header img { width: 44px; height: 44px; border-radius: 10px; }
+.signin h1 { margin: 0; font-size: 2rem; line-height: 1.1; letter-spacing: -0.03em; }
+.signin p { margin: 0; color: var(--quiet); }
+.signin form { display: grid; justify-items: stretch; gap: 16px; }
 .signin form > label { width: 100%; }
+.signin input, .signin button { width: 100%; min-height: 46px; }
+.signin button { margin-top: 4px; }
+/* The sleeves show clearly away from the box, and give way to it. */
+/* Square to the screen, unlike the cover wall: the drawings have hard edges, which a tilt blurs.
+   Without max-content the rows are squeezed to fit, and the sleeves overlap. */
+.wall.sleeves > div { inset: 0; rotate: none; grid-auto-rows: max-content; gap: 10px; padding: 10px; }
+.wall.sleeves svg { width: 100%; aspect-ratio: 1; border-radius: 5px; }
+.wall.sleeves::after { background: linear-gradient(100deg, var(--wall-deep) 8%, color-mix(in srgb, var(--stock) 18%, transparent) 70%); }
+@media (max-width: 640px) {
+  .signin { align-content: end; justify-items: stretch; padding: 16px; }
+  .signin-box { width: 100%; padding: 24px; }
+  .wall.sleeves::after { background: linear-gradient(to top, var(--wall-deep) 30%, color-mix(in srgb, var(--stock) 14%, transparent) 72%); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; transition: none !important; }
@@ -573,10 +590,10 @@ button.pill[aria-expanded='true'] .count { background: var(--on-accent); color: 
 /* The three ways of adding: one column of equal buttons, or a row on a phone. */
 
 /* A question asked over the page: the record beside the form, the page blurred behind. */
-.modal { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: color-mix(in srgb, var(--solid) 94%, transparent); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 24px 60px var(--shade); }
+.modal, .picker { width: min(640px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; color: var(--ink); background: color-mix(in srgb, var(--solid) 94%, transparent); border: 1px solid var(--rule); border-radius: 16px; box-shadow: 0 24px 60px var(--shade); }
 .modal[open] { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
-.modal::backdrop { background: rgb(214 219 228 / 0.55); backdrop-filter: blur(10px); }
-@media (prefers-color-scheme: dark) { .modal::backdrop { background: rgb(8 10 14 / 0.6); } }
+.modal::backdrop, .picker::backdrop { background: rgb(214 219 228 / 0.55); backdrop-filter: blur(10px); }
+@media (prefers-color-scheme: dark) { .modal::backdrop, .picker::backdrop { background: rgb(8 10 14 / 0.6); } }
 .modal > .sleeve { height: 100%; aspect-ratio: auto; min-height: 260px; border-radius: 0; }
 .modal form { align-content: center; justify-items: stretch; gap: 18px; padding: 22px; }
 .modal h2 { font-size: 1rem; line-height: 1.35; letter-spacing: -0.01em; }
@@ -591,6 +608,29 @@ button.pill[aria-expanded='true'] .count { background: var(--on-accent); color: 
   /* Whole, not cropped. */
   .modal > .sleeve { justify-self: center; width: 180px; height: 180px; min-height: 0; margin-top: 22px; border-radius: 8px; }
 }
+/* Choosing a folder: where you are on top, one folder to a row, and what will be added below. */
+.picker { width: min(520px, calc(100vw - 32px)); }
+.picker > header, .picker > form { padding: 16px 20px; }
+.picker > header { display: grid; gap: 12px; border-bottom: 1px solid var(--rule); }
+.picker h2 { font-size: 1.25rem; }
+.trail { display: flex; flex-wrap: wrap; align-items: center; }
+.trail button { min-height: 36px; padding: 0 8px; border: 0; background: none; color: var(--spot); font-weight: 500; overflow-wrap: anywhere; }
+.trail button[aria-current] { color: var(--ink); font-weight: 700; }
+.trail button + button::before { content: '/'; margin-right: 10px; color: var(--quiet); font-weight: 400; }
+.picker-bar { display: flex; gap: 8px; }
+.picker-bar input { flex: 1; min-width: 0; }
+/* A fixed height, so the dialog does not jump about between folders. */
+.picker-list { height: clamp(120px, 100dvh - 500px, 340px); overflow: auto; padding: 6px; }
+.picker-list:focus { outline: 0; }
+.picker-list p { padding: 16px 14px; }
+.picker-list li button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-weight: 400; text-align: left; }
+.picker-list li button:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.picker-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picker-list li small { white-space: nowrap; }
+.picker-list li .glyph:last-child { color: var(--quiet); }
+.picker > form { display: grid; justify-items: start; gap: 14px; border-top: 1px solid var(--rule); }
+.picker > form > p { overflow-wrap: anywhere; }
+.picker > form > label, .picker > form > label input { width: 100%; }
 a.pill { text-decoration: none; white-space: nowrap; }
 a.pill:not(.action) { color: var(--ink); }
 .toolbar .tools > input[type='search'] { min-height: 40px; padding-inline: 16px; border-radius: 10px; backdrop-filter: blur(14px); }
@@ -655,4 +695,28 @@ button.card-more:hover:not(:disabled), button.card-more[aria-expanded='true'] { 
   .links .num { margin: 0; }
   main { padding-bottom: 112px; }
   .toolbar .letters { width: 100%; }
+}
+
+/* What the app is busy with: a ring beside the search box, and its details under the bar. */
+.scan-status { flex: none; margin-left: auto; }
+.scan-status + .search { margin-left: 0; }
+.scan-status > button { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; }
+.ring { width: 18px; height: 18px; flex: none; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--done) * 360deg), var(--rule) 0); mask: radial-gradient(circle, transparent 5px, #000 6px); }
+.ring.unknown { animation: spin 1s linear infinite; }
+.scan-panel { position: absolute; top: calc(100% + 6px); right: var(--edge); width: min(340px, calc(100vw - 2 * var(--edge))); display: grid; gap: 16px; padding: 16px; background: var(--solid); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 24px 60px var(--shade); }
+.scan-panel section { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.scan-panel .notice { margin: 0; font-size: 0.875rem; }
+.progress { height: 6px; border-radius: 99px; background: var(--rule); overflow: hidden; }
+.progress i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 0.4s; }
+.progress.unknown i { width: 30%; animation: slide 1.4s ease-in-out infinite; }
+@keyframes spin { to { rotate: 1turn; } }
+@keyframes slide { from { translate: -100% 0; } to { translate: 340% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ring.unknown, .progress.unknown i { animation: none; }
+  .progress.unknown i { width: 100%; opacity: 0.45; }
+}
+/* On a phone the ring says enough, and the search box needs the room. */
+@media (max-width: 640px) {
+  .scan-status > button { padding: 0 9px; }
+  .scan-status > button .num { display: none; }
 }

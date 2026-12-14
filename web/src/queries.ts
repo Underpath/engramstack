@@ -14,14 +14,15 @@ export function useLibraries() {
   const query = useQuery({
     queryKey: ['libraries'],
     queryFn: () => api<Library[]>('/libraries'),
-    refetchInterval: (q) => (q.state.data?.some(isScanning) ? 1500 : false),
+    // Now and then when idle, to notice a scheduled scan.
+    refetchInterval: (q) => (q.state.data?.some(isScanning) ? 1500 : 60_000),
   })
   const scanning = query.data?.some(isScanning) ?? false
   const wasScanning = useRef(false)
   useEffect(() => {
     // A finished scan may have changed anything in the collection.
     if (wasScanning.current && !scanning) {
-      for (const key of ['albums', 'album', 'artists', 'artist', 'issues', 'new', 'wishlist', 'release']) {
+      for (const key of ['matching', 'albums', 'album', 'artists', 'artist', 'issues', 'new', 'wishlist', 'release']) {
         client.invalidateQueries({ queryKey: [key] })
       }
     }

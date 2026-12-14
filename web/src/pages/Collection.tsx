@@ -217,11 +217,6 @@ export function Collection() {
           </div>
         </div>
       </header>
-      {scanning.map((l) => (
-        <p key={l.id} className="notice" role="status">
-          Scanning {l.name}: {l.scan?.files_read.toLocaleString() ?? 0} files read
-        </p>
-      ))}
       {search.q && (
         <p className="matching">
           Matching “{search.q}”{' '}

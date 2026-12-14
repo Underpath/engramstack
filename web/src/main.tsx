@@ -12,6 +12,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiError } from './api'
 import { Wall } from './Backdrop'
+import { ScanStatus } from './ScanStatus'
 import { SearchBox } from './Search'
 import { AddArtist, type AddArtistSearch } from './pages/AddArtist'
 import { AlbumDetail } from './pages/Album'
@@ -100,6 +101,7 @@ function Shell() {
             Settings
           </Link>
         </div>
+        <ScanStatus />
         <SearchBox />
       </nav>
       <main>

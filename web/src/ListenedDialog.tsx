@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Sleeve } from './AlbumGrid'
 import { useChange } from './releases'
-import { ErrorNote } from './ui'
+import { ErrorNote, useModal } from './ui'
 
 /** Asks for a note and about the wishlist before a release is recorded as listened to. */
 export function ListenedDialog({
@@ -19,23 +19,10 @@ export function ListenedDialog({
   onDone?: () => void
   onClose: () => void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
+  const { dialog, modal } = useModal(onClose)
   const change = useChange()
   const [note, setNote] = useState(draft)
   const [wishlisted, setWishlisted] = useState(release.wishlisted)
-
-  // A press that starts inside and ends outside, as when selecting text, does not dismiss.
-  const pressedOutside = useRef(false)
-  const outside = (e: MouseEvent) => {
-    const box = dialog.current!.getBoundingClientRect()
-    return (
-      e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom
-    )
-  }
-
-  useEffect(() => {
-    if (!dialog.current!.open) dialog.current!.showModal()
-  }, [])
 
   const save = (e: FormEvent) => {
     e.preventDefault()
@@ -57,15 +44,7 @@ export function ListenedDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="modal"
-      aria-labelledby="listened-title"
-      onClose={onClose}
-      onPointerDown={(e) => (pressedOutside.current = outside(e))}
-      // Enter on a button reports no position, and is not a click outside.
-      onClick={(e) => pressedOutside.current && e.detail > 0 && outside(e) && dialog.current!.close()}
-    >
+    <dialog {...modal} className="modal" aria-labelledby="listened-title">
       <Sleeve album={release} />
       <form onSubmit={save}>
         <h2 id="listened-title">Listened to {release.title}</h2>

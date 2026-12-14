@@ -442,7 +442,10 @@ pub async fn sync(
     }
 
     let mut read = 0;
-    for (rel, (stamp, t)) in songs {
+    let total = songs.len();
+    let mut progress = scan::Progress::new(run_id);
+    for (checked, (rel, (stamp, t))) in songs.into_iter().enumerate() {
+        progress.report(db, checked, read).await?;
         let stat = Stat {
             size: 0,
             mtime_ns: stamp,
@@ -454,6 +457,7 @@ pub async fn sync(
         scan::store_file(state, library_id, &rel, stat, t, None, None).await?;
         read += 1;
     }
+    progress.finish(db, total, read).await?;
 
     let known_covers = scan::known_covers(db, library_id).await?;
     for (rel, (stamp, art)) in &covers {
