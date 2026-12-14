@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Sleeve } from './AlbumGrid'
 import { api, type Held, type Release, type Status } from './api'
+import type { Source } from './source'
 
 export const useStatuses = () =>
   useQuery({ queryKey: ['statuses'], queryFn: () => api<Status[]>('/statuses') })
@@ -53,9 +54,18 @@ export function releaseDate(date: string | null) {
 export const releaseKind = (r: Release) =>
   [r.primary_type, ...r.secondary_types].filter(Boolean).join(', ')
 
-export function ReleaseCard({ release, children }: { release: Release; children: React.ReactNode }) {
+export function ReleaseCard({
+  release,
+  source,
+  children,
+}: {
+  release: Release
+  /** The list it is shown in, for stepping through from its page. */
+  source: Source
+  children: React.ReactNode
+}) {
   return (
-    <Link to="/releases/$id" params={{ id: release.id }} className="card">
+    <Link to="/releases/$id" params={{ id: release.id }} state={{ crate: source }} className="card">
       <Sleeve album={release} />
       <span className="card-title" title={release.title}>
         {release.title}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, Navigate, useParams } from '@tanstack/react-router'
+import { Link, Navigate, useParams, useRouterState } from '@tanstack/react-router'
 import { Sleeve } from '../AlbumGrid'
 import { AlbumView } from '../AlbumView'
 import { api, type ReleaseDetail } from '../api'
@@ -10,6 +10,7 @@ import { FittedTitle } from './Album'
 
 export function ReleasePage() {
   const { id } = useParams({ from: '/releases/$id' })
+  const crate = useRouterState({ select: (s) => s.location.state.crate })
   const query = useQuery({
     queryKey: ['release', id],
     queryFn: () => api<ReleaseDetail>(`/releases/${id}`),
@@ -25,7 +26,9 @@ export function ReleasePage() {
   const { release, history, tracks, tracks_pending } = query.data
   // One in the collection has a single page, the album's own.
   if (release.album_id !== null) {
-    return <Navigate to="/albums/$id" params={{ id: String(release.album_id) }} replace />
+    return (
+      <Navigate to="/albums/$id" params={{ id: String(release.album_id) }} state={{ crate }} replace />
+    )
   }
   return (
     <AlbumView

@@ -21,7 +21,7 @@ export type WishlistSearch = { sort?: string }
 
 const names = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
 /** The same four orders as the collection. Releases with no date go last. */
-const orders: Record<string, (a: Release, b: Release) => number> = {
+export const wishlistOrders: Record<string, (a: Release, b: Release) => number> = {
   artist: (a, b) =>
     names.compare(a.artist_sort, b.artist_sort) ||
     (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
@@ -42,7 +42,7 @@ export function Wishlist() {
     refetchInterval: (q) => whileCoversPend(q.state.data),
   })
   const { list, gone, heightOf, remember } = useRemoved(query.data)
-  list?.sort(orders[sort] ?? orders.year)
+  list?.sort(wishlistOrders[sort] ?? wishlistOrders.year)
   return (
     <>
       <header className="toolbar">
@@ -74,7 +74,12 @@ export function Wishlist() {
               restore={{ wishlisted: true }}
             />
           ) : (
-            <Wish key={r.id} release={r} onRemove={(button) => remember(r, button)} />
+            <Wish
+              key={r.id}
+              release={r}
+              sort={sort}
+              onRemove={(button) => remember(r, button)}
+            />
           ),
         )}
       </ul>
@@ -83,7 +88,15 @@ export function Wishlist() {
 }
 
 /** One release wanted: what it is, what you can say about it, and where to get it. */
-function Wish({ release, onRemove }: { release: Release; onRemove: (button: HTMLElement) => void }) {
+function Wish({
+  release,
+  sort,
+  onRemove,
+}: {
+  release: Release
+  sort: string
+  onRemove: (button: HTMLElement) => void
+}) {
   const statuses = useStatuses()
   const change = useChange()
   const [hearing, setHearing] = useState(false)
@@ -98,7 +111,11 @@ function Wish({ release, onRemove }: { release: Release; onRemove: (button: HTML
   }
   const owned =
     release.album_id !== null ? 'In your collection' : release.held && heldNames[release.held]
-  const title = { to: '/releases/$id', params: { id: release.id } } as const
+  const title = {
+    to: '/releases/$id',
+    params: { id: release.id },
+    state: { crate: { list: 'wishlist', sort } },
+  } as const
 
   return (
     <li className="box">

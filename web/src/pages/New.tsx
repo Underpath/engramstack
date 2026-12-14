@@ -7,6 +7,7 @@ import { api, type NewReleases, type Release } from '../api'
 import { ReleaseCard, releaseDate, whileCoversPend } from '../releases'
 import { Empty, ErrorNote, Loading, useTitle } from '../ui'
 import { fold } from '../fold'
+import type { Source } from '../source'
 
 /** Whole days from today, where MusicBrainz knows the day. */
 function daysUntil(date: string | null) {
@@ -17,11 +18,16 @@ function daysUntil(date: string | null) {
   return Math.max(0, Math.round((Date.UTC(year, month - 1, day) - today) / 86_400_000))
 }
 
-function Soon({ release }: { release: Release }) {
+function Soon({ release, source }: { release: Release; source: Source }) {
   const days = daysUntil(release.date)
   return (
     <li>
-      <Link to="/releases/$id" params={{ id: release.id }} className="box soon">
+      <Link
+        to="/releases/$id"
+        params={{ id: release.id }}
+        state={{ crate: source }}
+        className="box soon"
+      >
         <Sleeve album={release} />
         <span>
           <strong>{release.title}</strong>
@@ -53,6 +59,7 @@ export function New() {
   const matches = (r: Release) => fold(`${r.title} ${r.artist}`).includes(needle)
   const releases = data?.releases.filter(matches) ?? []
   const upcoming = data?.upcoming.filter(matches) ?? []
+  const source = { list: 'new', text } as const
 
   return (
     <>
@@ -77,7 +84,7 @@ export function New() {
           <h2 id="coming">Coming soon</h2>
           <ul>
             {upcoming.map((r) => (
-              <Soon key={r.id} release={r} />
+              <Soon key={r.id} release={r} source={source} />
             ))}
           </ul>
         </section>
@@ -98,7 +105,7 @@ export function New() {
             {releases.map((r) => (
               <li key={r.id}>
                 <div className="held-card">
-                  <ReleaseCard release={r}>
+                  <ReleaseCard release={r} source={source}>
                     <span className="card-sub">{r.artist}</span>
                     <span className="card-sub">{releaseDate(r.date)}</span>
                   </ReleaseCard>

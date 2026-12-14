@@ -12,6 +12,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiError } from './api'
 import { Wall } from './Backdrop'
+import { Crate } from './Crate'
 import { ScanStatus } from './ScanStatus'
 import { SearchBox } from './Search'
 import { AddArtist, type AddArtistSearch } from './pages/AddArtist'
@@ -105,7 +106,10 @@ function Shell() {
         <SearchBox />
       </nav>
       <main>
-        <Outlet />
+        <Crate />
+        <div className="paged">
+          <Outlet />
+        </div>
       </main>
     </>
   )
@@ -117,6 +121,9 @@ const root = createRootRoute({
 })
 const route = <P extends string>(path: P, component: () => React.ReactNode) =>
   createRoute({ getParentRoute: () => root, path, component })
+/** A page for one thing. Stepping to the next one starts it afresh. */
+const page = <P extends string>(path: P, component: () => React.ReactNode) =>
+  createRoute({ getParentRoute: () => root, path, component, remountDeps: ({ params }) => params })
 
 const collection = createRoute({
   getParentRoute: () => root,
@@ -176,12 +183,12 @@ const router = createRouter({
     route('/new', New),
     wishlist,
     upgrades,
-    route('/releases/$id', ReleasePage),
+    page('/releases/$id', ReleasePage),
     route('/artists', Artists),
     addArtist,
     route('/review', Review),
-    route('/artists/$id', ArtistPage),
-    route('/albums/$id', AlbumDetail),
+    page('/artists/$id', ArtistPage),
+    page('/albums/$id', AlbumDetail),
     settings,
   ]),
   scrollRestoration: true,

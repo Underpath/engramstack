@@ -1,8 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, cover, type AlbumCard, type AlbumPage } from './api'
+import type { Source } from './source'
 
 export type AlbumFilter = {
   sort: string
@@ -17,21 +18,28 @@ export type AlbumFilter = {
   from?: string
 }
 
-export function useAlbums(filter: AlbumFilter) {
-  return useInfiniteQuery({
+/** The list request for these filters. */
+export function albumParams(filter: AlbumFilter) {
+  const params = new URLSearchParams({ sort: filter.sort })
+  if (filter.q) params.set('q', filter.q)
+  if (filter.artist_id) params.set('artist_id', String(filter.artist_id))
+  if (filter.missing) params.set('missing', 'true')
+  if (filter.type) params.set('type', filter.type)
+  if (filter.status) params.set('status', String(filter.status))
+  if (filter.wishlisted) params.set('wishlisted', 'true')
+  if (filter.year_from) params.set('year_from', String(filter.year_from))
+  if (filter.year_to) params.set('year_to', String(filter.year_to))
+  if (filter.from) params.set('from', filter.from)
+  return params
+}
+
+export const albumsQuery = (filter: AlbumFilter) =>
+  infiniteQueryOptions({
     queryKey: ['albums', filter],
     initialPageParam: null as AlbumPage['next'],
     queryFn: ({ pageParam }) => {
-      const params = new URLSearchParams({ sort: filter.sort, limit: '90' })
-      if (filter.q) params.set('q', filter.q)
-      if (filter.artist_id) params.set('artist_id', String(filter.artist_id))
-      if (filter.missing) params.set('missing', 'true')
-      if (filter.type) params.set('type', filter.type)
-      if (filter.status) params.set('status', String(filter.status))
-      if (filter.wishlisted) params.set('wishlisted', 'true')
-      if (filter.year_from) params.set('year_from', String(filter.year_from))
-      if (filter.year_to) params.set('year_to', String(filter.year_to))
-      if (filter.from) params.set('from', filter.from)
+      const params = albumParams(filter)
+      params.set('limit', '90')
       if (pageParam) {
         params.set('after_key', pageParam.after_key)
         params.set('after_id', String(pageParam.after_id))
@@ -40,7 +48,8 @@ export function useAlbums(filter: AlbumFilter) {
     },
     getNextPageParam: (last) => last.next,
   })
-}
+
+export const useAlbums = (filter: AlbumFilter) => useInfiniteQuery(albumsQuery(filter))
 
 export function Sleeve({
   album,
@@ -97,7 +106,10 @@ export function AlbumGrid({
   query,
   showArtist = true,
   dividers = false,
+  source,
 }: {
+  /** The list these belong to, for stepping through from an album's page. */
+  source: Source
   query: ReturnType<typeof useAlbums>
   showArtist?: boolean
   dividers?: boolean
@@ -164,7 +176,12 @@ export function AlbumGrid({
           >
             {row.albums.map((album) => (
               <li key={album.id}>
-                <Link to="/albums/$id" params={{ id: String(album.id) }} className="card">
+                <Link
+                  to="/albums/$id"
+                  params={{ id: String(album.id) }}
+                  state={{ crate: source }}
+                  className="card"
+                >
                   <Sleeve album={album} />
                   <span className="card-title" title={album.title}>
                     {album.title}

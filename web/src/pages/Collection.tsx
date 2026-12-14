@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
-import { AlbumGrid, useAlbums } from '../AlbumGrid'
+import { AlbumGrid, useAlbums, type AlbumFilter } from '../AlbumGrid'
 import { api, type AlbumPage, type Release } from '../api'
 import { isScanning, useLibraries, useSession } from '../queries'
 import { useStatuses, whileCoversPend } from '../releases'
@@ -24,6 +24,18 @@ export type CollectionSearch = {
   at?: string
 }
 
+/** What the collection is narrowed to, apart from the letter jumped to. */
+export const collectionFilter = (search: CollectionSearch): AlbumFilter => ({
+  sort: search.sort ?? 'artist',
+  q: search.q,
+  missing: search.missing,
+  type: search.type,
+  status: search.status,
+  wishlisted: search.wishlisted,
+  year_from: search.from,
+  year_to: search.to,
+})
+
 export function Collection() {
   const search: CollectionSearch = useSearch({ from: '/' })
   const navigate = useNavigate({ from: '/' })
@@ -31,17 +43,8 @@ export function Collection() {
     navigate({ search: (old: CollectionSearch) => ({ ...old, ...patch }), replace: true })
 
   const sort = search.sort ?? 'artist'
-  const query = useAlbums({
-    sort,
-    from: search.at,
-    q: search.q,
-    missing: search.missing,
-    type: search.type,
-    status: search.status,
-    wishlisted: search.wishlisted,
-    year_from: search.from,
-    year_to: search.to,
-  })
+  const query = useAlbums({ ...collectionFilter(search), from: search.at })
+  const source = { list: 'collection', search } as const
   const statuses = useStatuses()
   const narrowed = [
     search.type,
@@ -225,7 +228,7 @@ export function Collection() {
       )}
       <ErrorNote error={search.manual ? held.error : query.error} />
       {(search.manual ? held.isPending : query.isPending) && <Loading />}
-      {byHand && <HandAdded list={byHand} />}
+      {byHand && <HandAdded list={byHand} source={source} />}
       {!search.manual &&
         total === 0 &&
         (search.q || narrowed > 0 ? (
@@ -251,7 +254,7 @@ export function Collection() {
             )}
           </Empty>
         ))}
-      {!search.manual && <AlbumGrid query={query} dividers={sort !== 'added'} />}
+      {!search.manual && <AlbumGrid query={query} source={source} dividers={sort !== 'added'} />}
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { type Release } from './api'
 import type { CollectionSearch } from './pages/Collection'
+import type { Source } from './source'
 import { heldNames, ReleaseCard } from './releases'
 import { Empty } from './ui'
 
@@ -33,7 +34,7 @@ export function narrowByHand(list: Release[], search: CollectionSearch) {
     .sort(orders[search.sort ?? 'artist'] ?? orders.artist)
 }
 
-export function HandAdded({ list }: { list: Release[] }) {
+export function HandAdded({ list, source }: { list: Release[]; source: Source }) {
   if (list.length === 0) {
     return (
       <Empty title="Nothing added manually">
@@ -48,7 +49,7 @@ export function HandAdded({ list }: { list: Release[] }) {
     <ul className="shelf">
       {list.map((r) => (
         <li key={r.id}>
-          <ReleaseCard release={r}>
+          <ReleaseCard release={r} source={source}>
             <span className="card-sub">{r.artist}</span>
             <span className="card-sub">{r.held && heldNames[r.held]}</span>
           </ReleaseCard>

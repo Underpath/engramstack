@@ -720,3 +720,48 @@ button.card-more:hover:not(:disabled), button.card-more[aria-expanded='true'] { 
   .scan-status > button { padding: 0 9px; }
   .scan-status > button .num { display: none; }
 }
+
+/* Previous and next: the neighbours in the list an album or artist page was opened from. */
+.place { margin: -16px 0 14px; font-size: 0.875rem; color: var(--quiet); }
+.place a { color: var(--ink); font-weight: 650; }
+.crate { position: fixed; z-index: 9; inset: auto 0 0 0; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: color-mix(in srgb, var(--solid) 88%, transparent); backdrop-filter: blur(20px); border-top: 1px solid var(--rule); }
+.crate > button { flex: none; display: grid; place-items: center; width: 40px; height: 56px; padding: 0; }
+.crate > .previous svg { scale: -1 1; }
+/* Centred, so that the one on the page stays in the middle where not all of them fit. */
+.crate ol { display: flex; flex: 1; justify-content: center; align-items: center; gap: 10px; min-width: 0; height: 92px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
+.crate li { flex: none; }
+.crate li button { display: block; width: 62px; height: 62px; min-height: 0; padding: 0; border: 0; border-radius: 6px; background: none; opacity: 0.55; }
+.crate li button:hover, .crate li button:focus-visible { opacity: 1; }
+.crate li button:focus-visible { outline-offset: -2px; }
+.crate li button[aria-current] { width: 86px; height: 86px; opacity: 1; box-shadow: 0 8px 24px var(--shade); }
+.crate .sleeve { width: 100%; height: 100%; }
+.crate .sleeve.typeset { padding: 4px; overflow: hidden; font-size: 0.5rem; }
+.faceless { display: grid; place-items: center; color: var(--quiet); }
+.faceless .glyph { width: 45%; height: 45%; }
+main:has(> .crate) { padding-bottom: 148px; }
+@media (max-width: 640px) {
+  /* Above the links, which are along the foot on a phone. */
+  .crate { bottom: var(--tabs); gap: 8px; padding-inline: 10px; }
+  main:has(> .crate) { padding-bottom: calc(148px + var(--tabs)); }
+  .place { margin-top: -8px; }
+}
+
+/* Stepping slides the page across, the way it is going. The crate glides along with it. */
+@keyframes slide-out-left { to { transform: translateX(-160px); opacity: 0; } }
+@keyframes slide-out-right { to { transform: translateX(160px); opacity: 0; } }
+@keyframes slide-in-left { from { transform: translateX(-160px); opacity: 0; } }
+@keyframes slide-in-right { from { transform: translateX(160px); opacity: 0; } }
+html[data-step] .paged { view-transition-name: page; }
+html[data-step] .bar { view-transition-name: bar; }
+html[data-step] .crate { view-transition-name: crate; }
+html[data-step] .artwork { view-transition-name: backdrop; }
+::view-transition-group(*) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); }
+::view-transition-group(page) { animation: none; }
+/* Longhands: the minifier reads an unnamed `animation` as none. */
+::view-transition-old(page), ::view-transition-new(page) { animation-duration: 340ms; animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1); animation-fill-mode: both; mix-blend-mode: normal; }
+html[data-step='next']::view-transition-old(page) { animation-name: slide-out-left; animation-duration: 260ms; }
+html[data-step='next']::view-transition-new(page) { animation-name: slide-in-right; }
+html[data-step='previous']::view-transition-old(page) { animation-name: slide-out-right; animation-duration: 260ms; }
+html[data-step='previous']::view-transition-new(page) { animation-name: slide-in-left; }
+
+@media (max-width: 640px) { :root { --tabs: calc(74px + env(safe-area-inset-bottom)); } }

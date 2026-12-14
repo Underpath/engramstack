@@ -925,12 +925,18 @@ pub async fn save_artist_preferences(
     user: User,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-    Json(body): Json<Overrides>,
+    Json(mut body): Json<Overrides>,
 ) -> Empty {
     let before = about(&state, &user, id).await?;
     let person = person(&state, user.id).await?;
     let followed = person.prefs.with(&before.settings.0).follow;
     let follows = person.prefs.with(&body).follow;
+    // Unfollowing switches notifications off with it, and following again brings them back.
+    if followed && !follows {
+        body.notify = person.prefs.notify.then_some(false);
+    } else if !followed && follows && before.settings.0.notify == Some(false) {
+        body.notify = None;
+    }
     // Following again starts afresh: what came out in between is not news.
     sqlx::query(
         "UPDATE user_artists SET settings = $3, \

@@ -64,7 +64,12 @@ export function Artists(): ReactNode {
       <ul className="shelf">
         {shown.map((a) => (
           <li key={a.id}>
-            <Link to="/artists/$id" params={{ id: String(a.id) }} className="card">
+            <Link
+              to="/artists/$id"
+              params={{ id: String(a.id) }}
+              state={{ crate: { list: 'artists', text } }}
+              className="card"
+            >
               <Sleeve album={{ title: a.name, cover_id: a.image_id }} />
               <span className="card-title" title={a.name}>
                 {a.name}
@@ -319,7 +324,11 @@ export function ArtistPage(): ReactNode {
         </header>
         <div className="artist-releases">
       {owned > 0 && <h2 className="section-title">In your collection</h2>}
-      <AlbumGrid query={albums} showArtist={false} />
+      <AlbumGrid
+        query={albums}
+        source={{ list: 'artist', artist: artist.id, name: artist.name, owned: true }}
+        showArtist={false}
+      />
 
       <section className="coming">
         <h2>Not in your collection</h2>
@@ -342,7 +351,10 @@ export function ArtistPage(): ReactNode {
           <ul className="shelf">
             {missing.map((r) => (
               <li key={r.id}>
-                <ReleaseCard release={r}>
+                <ReleaseCard
+                  release={r}
+                  source={{ list: 'artist', artist: artist.id, name: artist.name, owned: false }}
+                >
                   <span className="card-sub">
                     {releaseDate(r.date)}
                     {releaseKind(r) !== 'Album' && `, ${releaseKind(r)}`}

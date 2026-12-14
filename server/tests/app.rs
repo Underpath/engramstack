@@ -267,6 +267,12 @@ async fn scans_group_albums_and_only_read_changes() {
     let later = app.get("/api/albums?sort=title&from=M", &admin).await;
     assert_eq!(later["albums"][0]["title"], "Mixed");
     assert_eq!(later["letters"], page["letters"]);
+    // The whole list in one go, whatever size a page is.
+    let whole = app
+        .get("/api/albums?sort=title&limit=1&all=true", &admin)
+        .await;
+    assert_eq!(whole["albums"].as_array().unwrap().len(), 3);
+    assert!(whole["next"].is_null());
     let ninth = &page["albums"][2];
     assert_eq!(ninth["artist"], "Sydney Symphony");
     assert_eq!(ninth["year"], 1997);
@@ -1437,6 +1443,21 @@ async fn new_releases_statuses_and_wishlist_are_personal() {
         titles(&new["releases"]),
         ["Concert", "New One", "Short One"]
     );
+
+    // Unfollowing an artist switches their notifications off; following again restores them.
+    let artist = format!("/api/artists/{}", album["artist_id"]);
+    let own = json!({"types": ["album", "ep"], "live": true});
+    for (follow, notify) in [(false, false), (true, true)] {
+        let mut body = app.get(&artist, &admin).await["overrides"].clone();
+        body["follow"] = json!(follow);
+        let (status, _, _) = app.call("PUT", &prefs, &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let page = app.get(&artist, &admin).await;
+        assert_eq!(page["prefs"]["follow"], follow);
+        assert_eq!(page["prefs"]["notify"], notify);
+    }
+    let (status, _, _) = app.call("PUT", &prefs, &admin, Some(own)).await;
+    assert_eq!(status, StatusCode::OK);
 
     // Listening to it records when, and the note.
     let new_one = fake::id(52);

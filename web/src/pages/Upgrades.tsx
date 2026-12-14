@@ -24,7 +24,7 @@ const byArtist = (a: Upgradable, b: Upgradable) =>
   names.compare(a.artist_sort, b.artist_sort) ||
   (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
   names.compare(a.title, b.title)
-const orders: Record<string, (a: Upgradable, b: Upgradable) => number> = {
+export const upgradeOrders: Record<string, (a: Upgradable, b: Upgradable) => number> = {
   gain: (a, b) => gain(b) - gain(a) || byArtist(a, b),
   artist: byArtist,
   title: (a, b) => names.compare(a.title, b.title),
@@ -41,7 +41,7 @@ export function UpgradesPage() {
     queryFn: () => api<Upgradable[]>('/releases/upgrades'),
   })
   const { list, gone, heightOf, remember } = useRemoved(query.data)
-  list?.sort(orders[sort] ?? orders.gain)
+  list?.sort(upgradeOrders[sort] ?? upgradeOrders.gain)
   return (
     <>
       <header className="toolbar">
@@ -73,7 +73,12 @@ export function UpgradesPage() {
               restore={{ upgrades: true }}
             />
           ) : (
-            <Upgrade key={item.id} item={item} onRemove={(button) => remember(item, button)} />
+            <Upgrade
+              key={item.id}
+              item={item}
+              sort={sort}
+              onRemove={(button) => remember(item, button)}
+            />
           ),
         )}
       </ul>
@@ -82,14 +87,26 @@ export function UpgradesPage() {
 }
 
 /** An album with a fuller edition: what the biggest one adds, and where to get it. */
-function Upgrade({ item, onRemove }: { item: Upgradable; onRemove: (button: HTMLElement) => void }) {
+function Upgrade({
+  item,
+  sort,
+  onRemove,
+}: {
+  item: Upgradable
+  sort: string
+  onRemove: (button: HTMLElement) => void
+}) {
   const change = useChange()
   const [best] = item.editions
   if (!best) return null
   const album =
     item.album_id === null
       ? undefined
-      : ({ to: '/albums/$id', params: { id: String(item.album_id) } } as const)
+      : ({
+          to: '/albums/$id',
+          params: { id: String(item.album_id) },
+          state: { crate: { list: 'upgrades', sort } },
+        } as const)
 
   return (
     <li className="box">

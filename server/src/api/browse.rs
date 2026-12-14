@@ -75,6 +75,9 @@ pub struct AlbumQuery {
     wishlisted: bool,
     /// Start at this divider, for jumping ahead by letter.
     from: Option<String>,
+    /// Everything that matches, in one page, for stepping from one album to the next.
+    #[serde(default)]
+    all: bool,
 }
 
 #[derive(Serialize)]
@@ -163,8 +166,12 @@ pub async fn albums(
 ) -> ApiResult<Json<AlbumPage>> {
     let key = sort_expression(&q.sort);
     let group = group_expression(&q.sort);
-    let lettered = !matches!(q.sort.as_str(), "added" | "year");
-    let limit = q.limit.unwrap_or(60).clamp(1, 200);
+    let lettered = !q.all && !matches!(q.sort.as_str(), "added" | "year");
+    let limit = if q.all {
+        i64::MAX - 1
+    } else {
+        q.limit.unwrap_or(60).clamp(1, 200)
+    };
     let search =
         q.q.as_deref()
             .map(str::trim)
@@ -355,6 +362,8 @@ pub struct ArtistRow {
     mbid: Option<String>,
     /// Their photo, or else a cover of theirs.
     image_id: Option<i64>,
+    /// Their photo alone.
+    portrait_id: Option<i64>,
     /// A photo may still be on its way.
     pending: bool,
     followed: bool,
@@ -373,7 +382,7 @@ pub async fn artists(user: User, State(state): State<AppState>) -> ApiResult<Jso
                  LEFT JOIN album_matches m ON m.album_id = a.id \
                WHERE {MINE} AND {ONE_COPY} AND a.missing_since IS NULL GROUP BY aa.artist_id) \
              SELECT ar.id, ar.name, ar.sort_name, coalesce(o.n, 0) AS albums, ar.mbid, \
-               coalesce(ar.portrait_id, o.cover_id) AS image_id, \
+               coalesce(ar.portrait_id, o.cover_id) AS image_id, ar.portrait_id, \
                ar.portrait_checked_at IS NULL AND EXISTS (SELECT 1 FROM jobs j \
                  WHERE j.kind IN ('artist', 'portrait') AND j.ref = ar.id::text) AS pending \
                , coalesce((SELECT (u.settings->>'follow')::boolean FROM user_artists u \

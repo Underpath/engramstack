@@ -70,6 +70,8 @@ export type Artist = {
   mbid: string | null
   /** Their photo, or else a cover of theirs. */
   image_id: number | null
+  /** Their photo alone. */
+  portrait_id: number | null
   /** A photo may still be on its way. */
   pending: boolean
   followed: boolean

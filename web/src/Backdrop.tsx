@@ -1,6 +1,7 @@
 // What lies behind the pages. It is all the collection's own artwork.
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
+import { createPortal } from 'react-dom'
 import { api, cover } from './api'
 
 /** Enough tiles to fill a tall screen; a small collection repeats. */
@@ -28,10 +29,12 @@ const GRIDS = ['/', '/new', '/artists', '/wishlist', '/upgrades']
 /** A random mix of covers, tilted and dimmed, behind the pages. */
 export function Wall() {
   const sharp = useLocation({ select: (l) => GRIDS.includes(l.pathname) })
-  // Picked once for each visit, so the wall holds still while you move between pages.
+  // Picked once for each visit, so the wall holds still while you move between pages. An empty
+  // pick is not kept: on a new install the first scan has not finished yet.
   const wall = useQuery({
     queryKey: ['wall'],
     staleTime: Infinity,
+    refetchInterval: (q) => (q.state.data?.length ? false : 10_000),
     queryFn: async () => tiles(await api<number[]>('/wall')),
   }).data
   if (!wall?.length) return null
@@ -49,9 +52,11 @@ export function Wall() {
 /** An album's own artwork, blurred, behind its page. */
 export function Artwork({ coverId }: { coverId: number | null }) {
   if (coverId === null) return null
-  return (
+  // Outside the page, so that it fades over while the page slides past it.
+  return createPortal(
     <div className="artwork" aria-hidden="true">
       <img src={cover(coverId, 500)} alt="" />
-    </div>
+    </div>,
+    document.body,
   )
 }
