@@ -21,6 +21,7 @@ import {
 import { Glyph } from '../icons'
 import { lands, SiteRow } from '../sites'
 import { FittedTitle } from './Album'
+import { CoverTrack } from '../tracking'
 import { Empty, ErrorNote, Loading, plural, PageError, useTitle } from '../ui'
 import { fold } from '../fold'
 
@@ -247,7 +248,7 @@ export function ArtistPage(): ReactNode {
   if (page.error) return <PageError error={page.error} />
   if (!page.data) return <Loading />
   const { artist, releases } = page.data
-  const missing = releases.filter((r) => r.album_id === null)
+  const missing = releases.filter((r) => r.album_id === null && !r.held)
   const owned = albums.data?.pages[0]?.total ?? 0
   const status = (statusId: number | null) => statuses.data?.find((s) => s.id === statusId)?.name
   // MusicBrainz often lists several of a kind; one of each is enough here.
@@ -350,7 +351,7 @@ export function ArtistPage(): ReactNode {
         ) : (
           <ul className="shelf">
             {missing.map((r) => (
-              <li key={r.id}>
+              <li key={r.id} className="held-card">
                 <ReleaseCard
                   release={r}
                   source={{ list: 'artist', artist: artist.id, name: artist.name, owned: false }}
@@ -365,6 +366,7 @@ export function ArtistPage(): ReactNode {
                       .join(', ')}
                   </span>
                 </ReleaseCard>
+                <CoverTrack release={r} />
               </li>
             ))}
           </ul>

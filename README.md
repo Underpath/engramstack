@@ -71,6 +71,8 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
 - Every album artist in your collection is followed, except "Various Artists". Their
   discographies come from MusicBrainz, so only matched artists have one.
 - "New" means released after you started following. Albums you own start as listened.
+- "Track" on any other release keeps it on your New page until you have listened to it. "Stop
+  tracking" takes it off again, and a followed artist does not bring it back.
 - Settings apply to all your artists; each artist page can override them.
 - Add any other artist on the Artists page by searching MusicBrainz. Releases out after you add
   them count as new. Remove one there while none of your albums is by them.
@@ -86,7 +88,8 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
   already have that often, so clean edits do not count. Each album has a switch
   for this check, and it can also be set per artist or altogether.
 - Albums in your libraries are digital. Vinyl, CD and cassette can be recorded as well, or
-  instead for a release you have no files of.
+  instead for a release you have no files of. Either way it is in your collection, and counts as
+  listened to unless you say otherwise.
 - Covers: yours first by default, or the Cover Art Archive's, or the largest. An album's page
   offers covers from other editions. Deezer, iTunes and Discogs are not searched.
 

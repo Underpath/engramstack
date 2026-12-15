@@ -41,9 +41,17 @@ export type AlbumCard = {
 }
 export type AlbumPage = {
   letters: string[]
-  albums: AlbumCard[]
+  albums: Shelved[]
   total: number
-  next: { after_key: string; after_id: number } | null
+  next: { after_key: string; after_id: string } | null
+}
+/** One thing in the collection: an album with files, or a release owned only some other way. */
+export type Shelved = Omit<AlbumCard, 'id' | 'artist_id'> & {
+  id: number | null
+  release_group_id: string | null
+  /** How it is owned, where there are no files. */
+  media: Held | null
+  artist_id: number | null
 }
 export type Track = {
   disc_no: number | null
@@ -241,7 +249,15 @@ export type ArtistPageData = {
 
 export type Hits = {
   artists: { id: number; name: string; image_id: number | null }[]
-  albums: { id: number; title: string; artist: string; year: number | null; cover_id: number | null }[]
+  albums: {
+    /** The album, where there are files; else the release. */
+    id: number | null
+    release_group_id: string | null
+    title: string
+    artist: string
+    year: number | null
+    cover_id: number | null
+  }[]
   tracks: {
     album_id: number
     title: string

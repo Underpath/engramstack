@@ -2,10 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { AlbumGrid, useAlbums, type AlbumFilter } from '../AlbumGrid'
-import { api, type AlbumPage, type Release } from '../api'
+import { api, type AlbumPage } from '../api'
 import { isScanning, useLibraries, useSession } from '../queries'
-import { useStatuses, whileCoversPend } from '../releases'
-import { addedByHand, HandAdded, narrowByHand } from '../HandAdded'
+import { useStatuses } from '../releases'
 import { albumSorts, SortPill } from '../SortPill'
 import { Empty, ErrorNote, Loading, plural, useDismiss, useTitle } from '../ui'
 
@@ -32,6 +31,7 @@ export const collectionFilter = (search: CollectionSearch): AlbumFilter => ({
   type: search.type,
   status: search.status,
   wishlisted: search.wishlisted,
+  manual: search.manual,
   year_from: search.from,
   year_to: search.to,
 })
@@ -103,15 +103,6 @@ export function Collection() {
       {label}
     </label>
   )
-  // Vinyl, CDs and the like are kept apart from what the scan found.
-  const held = useQuery({
-    queryKey: ['held'],
-    queryFn: () => api<Release[]>('/releases/held'),
-    enabled: !!search.manual,
-    refetchInterval: (q) => whileCoversPend(q.state.data),
-  })
-  const all = addedByHand(held.data)
-  const byHand = search.manual && all ? narrowByHand(all, search) : undefined
   const libraries = useLibraries()
   const user = useSession().data?.user
   useTitle(search.missing ? 'Files no longer found' : 'Collection')
@@ -124,11 +115,9 @@ export function Collection() {
     <>
       <header className="toolbar">
         <h1>{search.missing ? 'Files no longer found' : 'Collection'}</h1>
-        {search.manual
-          ? byHand && <p className="quiet">{plural(byHand.length, 'release')}</p>
-          : total !== undefined && <p className="quiet">{plural(total, 'album')}</p>}
+        {total !== undefined && <p className="quiet">{plural(total, 'album')}</p>}
         <div className="tools">
-          {!search.manual && (letters.length > 1 || search.at) && (
+          {(letters.length > 1 || search.at) && (
             <nav className="letters" aria-label="Jump to a letter">
               <button aria-pressed={!search.at} onClick={() => set({ at: undefined })}>
                 All
@@ -145,8 +134,7 @@ export function Collection() {
             </nav>
           )}
           <SortPill
-            // Nothing records when something was added manually.
-            options={search.manual ? albumSorts.filter(([key]) => key !== 'added') : albumSorts}
+            options={albumSorts}
             value={sort} onChange={(sort) => set({ sort, at: undefined })} />
           <div className="filter-menu" ref={menu}>
             <button
@@ -226,12 +214,17 @@ export function Collection() {
           <button onClick={() => set({ q: undefined, at: undefined })}>Show everything</button>
         </p>
       )}
-      <ErrorNote error={search.manual ? held.error : query.error} />
-      {(search.manual ? held.isPending : query.isPending) && <Loading />}
-      {byHand && <HandAdded list={byHand} source={source} />}
-      {!search.manual &&
-        total === 0 &&
-        (search.q || narrowed > 0 ? (
+      <ErrorNote error={query.error} />
+      {query.isPending && <Loading />}
+      {total === 0 &&
+        (search.manual && narrowed === 1 && !search.q ? (
+          <Empty title="Nothing added manually">
+            <p>
+              To add something you own on vinyl, CD or the like, open it from its artist’s page and
+              choose its Media.
+            </p>
+          </Empty>
+        ) : search.q || narrowed > 0 ? (
           <Empty title="Nothing matches">
             <p>Try a shorter search, or clear the filters.</p>
           </Empty>
@@ -254,7 +247,7 @@ export function Collection() {
             )}
           </Empty>
         ))}
-      {!search.manual && <AlbumGrid query={query} source={source} dividers={sort !== 'added'} />}
+      <AlbumGrid query={query} source={source} dividers={sort !== 'added'} />
     </>
   )
 }

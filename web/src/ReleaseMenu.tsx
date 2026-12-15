@@ -1,8 +1,9 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { type Release } from './api'
 import { ListenedDialog } from './ListenedDialog'
-import { useChange, useStatuses } from './releases'
-import { lands, SiteLink } from './sites'
+import { useChange } from './releases'
+import { lands, SiteRow } from './sites'
+import { isTracked, trackLabel, useBuiltins } from './tracking'
 import { ErrorNote, useDismiss } from './ui'
 
 /** Everything that can be done with a release from its card, behind one button. */
@@ -12,9 +13,11 @@ export function ReleaseMenu({ release }: { release: Release }) {
   const [hearing, setHearing] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
-  const statuses = useStatuses()
+  const { statuses, listened, unlistened } = useBuiltins()
   const change = useChange()
-  const listened = statuses.data?.find((s) => s.builtin === 'listened')?.id
+  // Between the built-in two, only the other one is worth offering.
+  const twoWay = statuses?.every((s) => s.builtin) ?? true
+  const offered = twoWay ? statuses?.filter((s) => s.id !== release.status_id) : statuses
   // A mouse opens the stores by resting on Purchase. Leaving waits a moment, so that a path
   // cutting the corner towards them does not shut them. Touch and keys open them with a press.
   const leaving = useRef<number>(undefined)
@@ -70,7 +73,18 @@ export function ReleaseMenu({ release }: { release: Release }) {
       {open && (
         <div className="menu-panel" ref={place}>
           <div role="group" aria-label="Status">
-            {statuses.data?.map((s) => (
+            {!isTracked(release) && (
+              <button
+                disabled={change.isPending || unlistened === undefined}
+                onClick={() => {
+                  close()
+                  change.mutate({ id: release.id, status_id: unlistened })
+                }}
+              >
+                {trackLabel(release)}
+              </button>
+            )}
+            {isTracked(release) && offered?.map((s) => (
               <button
                 key={s.id}
                 aria-pressed={release.status_id === s.id}
@@ -82,9 +96,20 @@ export function ReleaseMenu({ release }: { release: Release }) {
                   else change.mutate({ id: release.id, status_id: s.id })
                 }}
               >
-                Mark as {s.builtin ? s.name.toLowerCase() : s.name}
+                Mark as {twoWay && s.id !== listened ? 'not listened' : s.builtin ? s.name.toLowerCase() : s.name}
               </button>
             ))}
+            {isTracked(release) && release.album_id === null && !release.held && (
+              <button
+                disabled={change.isPending}
+                onClick={() => {
+                  close()
+                  change.mutate({ id: release.id, tracked: false })
+                }}
+              >
+                Stop tracking
+              </button>
+            )}
           </div>
           <div>
             {release.buy && release.buy.length > 0 && (
@@ -104,24 +129,28 @@ export function ReleaseMenu({ release }: { release: Release }) {
                 </button>
                 {buying && (
                   <div className="submenu-items" ref={beside}>
-                    {release.buy.map((b) => (
-                      <SiteLink key={b.store} site={b.store} href={b.url} onClick={close}>
-                        {b.store}
-                        {lands[b.to]}
-                      </SiteLink>
-                    ))}
+                    <ul aria-label="Stores">
+                      {release.buy.map((b) => (
+                        <SiteRow key={b.store} site={b.store} href={b.url} onClick={close}>
+                          {b.store}
+                          {lands[b.to]}
+                        </SiteRow>
+                      ))}
+                    </ul>
                   </div>
                 )}
               </div>
             )}
-            <a
-              href={`https://musicbrainz.org/release-group/${release.id}`}
-              target="_blank"
-              rel="noreferrer noopener"
-              onClick={close}
-            >
-              View on MusicBrainz
-            </a>
+            <ul aria-label="Elsewhere">
+              <SiteRow
+                site="MusicBrainz"
+                icon="disc"
+                href={`https://musicbrainz.org/release-group/${release.id}`}
+                onClick={close}
+              >
+                MusicBrainz
+              </SiteRow>
+            </ul>
           </div>
           <div>
             <button

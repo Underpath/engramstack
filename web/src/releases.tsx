@@ -14,6 +14,8 @@ export const whileCoversPend = (list: Release[] | undefined) =>
 export type Change = {
   id: string
   status_id?: number
+  /** False to stop tracking. */
+  tracked?: false
   wishlisted?: boolean
   note?: string
   held?: Held | ''
@@ -25,7 +27,7 @@ export function useChange() {
   return useMutation({
     mutationFn: ({ id, ...body }: Change) => api(`/releases/${id}/state`, 'POST', body),
     onSuccess: () => {
-      for (const key of ['new', 'wishlist', 'release', 'artist', 'held', 'upgradable', 'albums']) {
+      for (const key of ['new', 'wishlist', 'release', 'artist', 'artists', 'upgradable', 'albums']) {
         client.invalidateQueries({ queryKey: [key] })
       }
     },

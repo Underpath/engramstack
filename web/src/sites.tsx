@@ -3,33 +3,6 @@ import { Glyph, type GlyphName } from './icons'
 
 export const siteKey = (site: string) => site.toLowerCase().replace(/[^a-z]/g, '')
 
-/** A pill that leads to another site, in that site's own colour. */
-export function SiteLink({
-  site,
-  href,
-  onClick,
-  children,
-}: {
-  /** The site's name, which picks the colour. */
-  site: string
-  href: string
-  onClick?: () => void
-  children?: ReactNode
-}) {
-  return (
-    <a
-      className="chip"
-      data-site={siteKey(site)}
-      href={href}
-      target="_blank"
-      rel="noreferrer noopener"
-      onClick={onClick}
-    >
-      {children ?? site}
-    </a>
-  )
-}
-
 /** Where a store link lands, when it is not the release itself. */
 export const lands = { release: '', artist: ' (artist’s page)', search: ' (search)' }
 
@@ -38,17 +11,25 @@ export function SiteRow({
   site,
   href,
   icon = 'buy',
+  onClick,
   children,
 }: {
   site: string
   href: string
   /** What the mark shows: what the site is for. */
   icon?: GlyphName
+  onClick?: () => void
   children: ReactNode
 }) {
   return (
     <li>
-      <a className="side-row away" href={href} target="_blank" rel="noreferrer noopener">
+      <a
+        className="side-row away"
+        href={href}
+        target="_blank"
+        rel="noreferrer noopener"
+        onClick={onClick}
+      >
         <span className="mark" data-site={siteKey(site)}>
           <Glyph name={icon} />
         </span>

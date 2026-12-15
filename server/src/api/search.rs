@@ -7,7 +7,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow};
 
-use super::browse::{MINE, ONE_COPY, like_pattern};
+use super::browse::{MINE, NO_FILES, ONE_COPY, like_pattern};
 use crate::{AppState, auth::User, error::ApiResult};
 
 #[derive(Deserialize)]
@@ -25,7 +25,10 @@ pub struct ArtistHit {
 
 #[derive(Serialize, FromRow)]
 pub struct AlbumHit {
-    id: i64,
+    /// The album, where there are files.
+    id: Option<i64>,
+    /// The release, where it is owned only some other way.
+    release_group_id: Option<String>,
     title: String,
     artist: String,
     year: Option<i32>,
@@ -66,17 +69,33 @@ pub async fn search(
     let cover = "cover_for($1, a.id, a.cover_id, \
                  (SELECT m.cover_id FROM album_matches m WHERE m.album_id = a.id))";
 
+    // Releases owned some other way, with no file of them here.
+    let by_hand = format!(
+        "release_group_state s JOIN mb_release_groups g ON g.id = s.release_group_id \
+         WHERE s.user_id = $1 AND s.held IS NOT NULL AND {NO_FILES}"
+    );
+
     let artists = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT ar.id, ar.name, coalesce(ar.portrait_id, \
              (SELECT {cover} FROM album_artists aa JOIN albums a ON a.id = aa.album_id \
-              WHERE aa.artist_id = ar.id AND {owned} ORDER BY a.year DESC NULLS LAST LIMIT 1)) \
+              WHERE aa.artist_id = ar.id AND {owned} ORDER BY a.year DESC NULLS LAST LIMIT 1), \
+             (SELECT g.cover_id FROM artist_release_groups x \
+                JOIN release_group_state s ON s.release_group_id = x.release_group_id \
+                JOIN mb_release_groups g ON g.id = s.release_group_id \
+              WHERE x.artist_id = ar.id AND s.user_id = $1 AND s.held IS NOT NULL AND {NO_FILES} \
+              ORDER BY g.cover_id IS NULL, g.first_release_date DESC LIMIT 1)) \
              AS image_id \
          FROM artists ar \
          WHERE unaccent(ar.name) ILIKE unaccent($2) \
            AND (EXISTS (SELECT 1 FROM user_artists u \
                   WHERE u.artist_id = ar.id AND u.user_id = $1 AND u.added) \
              OR EXISTS (SELECT 1 FROM album_artists aa JOIN albums a ON a.id = aa.album_id \
-                  WHERE aa.artist_id = ar.id AND {owned})) \
+                  WHERE aa.artist_id = ar.id AND {owned}) \
+             OR EXISTS (SELECT 1 FROM artist_release_groups x \
+                  JOIN release_group_state s ON s.release_group_id = x.release_group_id \
+                  JOIN mb_release_groups g ON g.id = s.release_group_id \
+                  WHERE x.artist_id = ar.id AND s.user_id = $1 AND s.held IS NOT NULL \
+                    AND {NO_FILES})) \
          ORDER BY NOT unaccent(ar.name) ILIKE unaccent($3), ar.sort_name, ar.id LIMIT 5"
     )))
     .bind(user.id)
@@ -85,10 +104,17 @@ pub async fn search(
     .fetch_all(&state.db)
     .await?;
     let albums = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT a.id, a.title, ar.name AS artist, a.year, {cover} AS cover_id \
-         FROM albums a JOIN artists ar ON ar.id = a.album_artist_id \
-         WHERE {owned} AND unaccent(a.title) ILIKE unaccent($2) \
-         ORDER BY NOT unaccent(a.title) ILIKE unaccent($3), lower(a.title), a.id LIMIT 6"
+        "SELECT * FROM ( \
+           SELECT a.id, NULL::text AS release_group_id, a.title, ar.name AS artist, a.year, \
+             {cover} AS cover_id \
+           FROM albums a JOIN artists ar ON ar.id = a.album_artist_id WHERE {owned} \
+           UNION ALL \
+           SELECT NULL, g.id, g.title, g.artist_credit, \
+             nullif(left(g.first_release_date, 4), '')::integer, g.cover_id \
+           FROM {by_hand}) i \
+         WHERE unaccent(i.title) ILIKE unaccent($2) \
+         ORDER BY NOT unaccent(i.title) ILIKE unaccent($3), lower(i.title), i.id, \
+           i.release_group_id LIMIT 6"
     )))
     .bind(user.id)
     .bind(&anywhere)

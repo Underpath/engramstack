@@ -17,7 +17,6 @@ import {
   type Upgradable,
 } from './api'
 import { fold } from './fold'
-import { addedByHand, narrowByHand } from './HandAdded'
 import { Glyph } from './icons'
 import { collectionFilter } from './pages/Collection'
 import { upgradeOrders } from './pages/Upgrades'
@@ -45,16 +44,18 @@ async function load(source: Source): Promise<Item[]> {
     params.set('all', 'true')
     const page = await api<AlbumPage>(`/albums?${params}`)
     return page.albums.map(
-      (a): Item => ({ to: '/albums/$id', id: String(a.id), title: a.title, cover_id: a.cover_id }),
+      (a): Item => ({
+        ...(a.id === null
+          ? { to: '/releases/$id', id: a.release_group_id! }
+          : { to: '/albums/$id', id: String(a.id) }),
+        title: a.title,
+        cover_id: a.cover_id,
+      }),
     )
   }
   switch (source.list) {
-    case 'collection': {
-      const { search } = source
-      if (!search.manual) return albums(albumParams(collectionFilter(search)))
-      const held = await api<Release[]>('/releases/held')
-      return narrowByHand(addedByHand(held) ?? [], search).map(release)
-    }
+    case 'collection':
+      return albums(albumParams(collectionFilter(source.search)))
     case 'wishlist': {
       const list = await api<Release[]>('/releases/wishlist')
       return list.sort(wishlistOrders[source.sort] ?? wishlistOrders.year).map(release)
@@ -83,7 +84,7 @@ async function load(source: Source): Promise<Item[]> {
         return albums(albumParams({ sort: 'year', artist_id: source.artist }))
       }
       const page = await api<ArtistPageData>(`/artists/${source.artist}`)
-      return page.releases.filter((r) => r.album_id === null).map(release)
+      return page.releases.filter((r) => r.album_id === null && !r.held).map(release)
     }
     case 'artists': {
       const list = await api<Artist[]>('/artists')

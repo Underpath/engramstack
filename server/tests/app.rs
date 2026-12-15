@@ -318,7 +318,7 @@ async fn scans_group_albums_and_only_read_changes() {
             .collect();
         url = format!(
             "/api/albums?limit=1&after_key={key}&after_id={}",
-            next["after_id"]
+            next["after_id"].as_str().unwrap()
         );
     }
     seen.sort_unstable();
@@ -1459,9 +1459,31 @@ async fn new_releases_statuses_and_wishlist_are_personal() {
     let (status, _, _) = app.call("PUT", &prefs, &admin, Some(own)).await;
     assert_eq!(status, StatusCode::OK);
 
-    // Listening to it records when, and the note.
+    // Stopping tracking takes a new release off the list, whatever the settings say, and
+    // giving it a status again puts it back.
     let new_one = fake::id(52);
     let state_path = format!("/api/releases/{new_one}/state");
+    let unlistened = app.get("/api/statuses", &admin).await[0]["id"].clone();
+    for (body, listed) in [
+        (json!({"tracked": false}), vec!["Concert", "Short One"]),
+        (
+            json!({"status_id": unlistened}),
+            vec!["Concert", "New One", "Short One"],
+        ),
+    ] {
+        let (status, value, _) = app.call("POST", &state_path, &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        let new = app.get("/api/releases/new", &admin).await;
+        assert_eq!(titles(&new["releases"]), listed);
+        let detail = app.get(&format!("/api/releases/{new_one}"), &admin).await;
+        assert_eq!(
+            detail["release"]["status_id"].is_null(),
+            listed.len() == 2,
+            "{detail}"
+        );
+    }
+
+    // Listening to it records when, and the note.
     let body = json!({"status_id": listened, "note": "Side two is better"});
     let (status, value, _) = app.call("POST", &state_path, &admin, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{value}");
@@ -1841,10 +1863,48 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         .await;
     assert_eq!(status, StatusCode::OK, "{value}");
     assert_eq!(app.get("/api/releases/wishlist", &admin).await, json!([]));
+    // It is in the collection now, listened to, and cannot be untracked.
+    let shelf = app.get("/api/albums?sort=title&manual=true", &admin).await;
+    assert_eq!(shelf["total"], 1);
+    assert_eq!(shelf["albums"][0]["title"], "Old One");
+    assert_eq!(shelf["albums"][0]["media"], "vinyl");
+    assert!(shelf["albums"][0]["id"].is_null());
+    let hits = app.get("/api/search?q=old", &admin).await;
+    assert_eq!(hits["albums"][0]["title"], "Old One");
+    assert!(hits["albums"][0]["release_group_id"].is_string());
+    let owned = app.get("/api/albums?sort=title", &admin).await;
+    assert_eq!(owned["total"], 2);
+    let first = app.get("/api/albums?sort=title&limit=1", &admin).await;
+    let rest = app
+        .get(
+            &format!(
+                "/api/albums?sort=title&limit=9&after_id={}&after_key={}",
+                first["next"]["after_id"].as_str().unwrap(),
+                first["next"]["after_key"]
+                    .as_str()
+                    .unwrap()
+                    .bytes()
+                    .map(|b| format!("%{b:02x}"))
+                    .collect::<String>()
+            ),
+            &admin,
+        )
+        .await;
+    assert_eq!(rest["albums"].as_array().unwrap().len(), 1);
+    let detail = app.get(&old, &admin).await;
     assert_eq!(
-        titles(&app.get("/api/releases/held", &admin).await),
-        ["Old One"]
+        detail["release"]["status_id"],
+        app.get("/api/statuses", &admin).await[1]["id"]
     );
+    let (status, _, _) = app
+        .call(
+            "POST",
+            &format!("{old}/state"),
+            &admin,
+            Some(json!({"tracked": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 
     // The collection filters by year, status and type.
     let total =
@@ -1855,9 +1915,9 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         0,
         "files carry no year"
     );
-    assert_eq!(total("type=album").await, 1);
+    assert_eq!(total("type=album").await, 2, "the files and the vinyl");
     assert_eq!(total("type=single").await, 0);
-    assert_eq!(total(&format!("status={}", statuses[1]["id"])).await, 1);
+    assert_eq!(total(&format!("status={}", statuses[1]["id"])).await, 2);
     assert_eq!(total(&format!("status={}", statuses[0]["id"])).await, 0);
     assert_eq!(total("wishlisted=true").await, 0);
 

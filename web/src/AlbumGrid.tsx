@@ -2,7 +2,7 @@ import { infiniteQueryOptions, useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useWindowVirtualizer } from '@tanstack/react-virtual'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, cover, type AlbumCard, type AlbumPage } from './api'
+import { api, cover, type AlbumCard, type AlbumPage, type Held, type Shelved } from './api'
 import type { Source } from './source'
 
 export type AlbumFilter = {
@@ -13,6 +13,7 @@ export type AlbumFilter = {
   type?: string
   status?: number
   wishlisted?: boolean
+  manual?: boolean
   year_from?: number
   year_to?: number
   from?: string
@@ -27,6 +28,7 @@ export function albumParams(filter: AlbumFilter) {
   if (filter.type) params.set('type', filter.type)
   if (filter.status) params.set('status', String(filter.status))
   if (filter.wishlisted) params.set('wishlisted', 'true')
+  if (filter.manual) params.set('manual', 'true')
   if (filter.year_from) params.set('year_from', String(filter.year_from))
   if (filter.year_to) params.set('year_to', String(filter.year_to))
   if (filter.from) params.set('from', filter.from)
@@ -42,7 +44,7 @@ export const albumsQuery = (filter: AlbumFilter) =>
       params.set('limit', '90')
       if (pageParam) {
         params.set('after_key', pageParam.after_key)
-        params.set('after_id', String(pageParam.after_id))
+        params.set('after_id', pageParam.after_id)
       }
       return api<AlbumPage>(`/albums?${params}`)
     },
@@ -76,17 +78,26 @@ export function Sleeve({
   )
 }
 
+/** What the badge on a cover says for something with no files. */
+const mediaNames: Record<Held, string> = {
+  digital: 'Digital',
+  vinyl: 'Vinyl',
+  cd: 'CD',
+  cassette: 'Cassette',
+  other: 'Other',
+}
+
 // Room for a title on two lines and the line under it.
 const CAPTION = 74
 const DIVIDER = 56
 
-type Row = { divider: string } | { albums: AlbumCard[] }
+type Row = { divider: string } | { albums: Shelved[] }
 
 /** Cuts the albums into rows, with a divider card wherever the letter or year changes. */
-function rowsOf(albums: AlbumCard[], columns: number, dividers: boolean): Row[] {
+function rowsOf(albums: Shelved[], columns: number, dividers: boolean): Row[] {
   const rows: Row[] = []
   let group: string | undefined
-  let row: AlbumCard[] = []
+  let row: Shelved[] = []
   for (const album of albums) {
     const next = dividers ? album.group : ''
     if (row.length && (row.length === columns || next !== group)) {
@@ -175,14 +186,18 @@ export function AlbumGrid({
             }}
           >
             {row.albums.map((album) => (
-              <li key={album.id}>
+              <li key={album.id ?? album.release_group_id}>
                 <Link
-                  to="/albums/$id"
-                  params={{ id: String(album.id) }}
+                  {...(album.id === null
+                    ? { to: '/releases/$id', params: { id: album.release_group_id! } }
+                    : { to: '/albums/$id', params: { id: String(album.id) } })}
                   state={{ crate: source }}
                   className="card"
                 >
-                  <Sleeve album={album} />
+                  <span className="shelved">
+                    <Sleeve album={album} />
+                    {album.media && <span className="media-badge">{mediaNames[album.media]}</span>}
+                  </span>
                   <span className="card-title" title={album.title}>
                     {album.title}
                   </span>

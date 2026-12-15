@@ -87,8 +87,13 @@ export function SearchBox() {
           </Group>
           <Group name="Albums" empty={!hits.albums.length}>
             {hits.albums.map((a) => (
-              <li key={a.id}>
-                <Link to="/albums/$id" params={{ id: String(a.id) }} onClick={close}>
+              <li key={a.id ?? a.release_group_id}>
+                <Link
+                  {...(a.id === null
+                    ? { to: '/releases/$id', params: { id: a.release_group_id! } }
+                    : { to: '/albums/$id', params: { id: String(a.id) } })}
+                  onClick={close}
+                >
                   <Sleeve album={a} size={250} />
                   <span>
                     {a.title}

@@ -9,11 +9,11 @@ import {
   heldNames,
   releaseDate,
   useChange,
-  useStatuses,
   whileCoversPend,
 } from '../releases'
 import { StoreLink, under } from '../sites'
 import { albumSorts as sorts, SortPill } from '../SortPill'
+import { Tracking, useBuiltins } from '../tracking'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 import { Removed, useRemoved } from '../undo'
 
@@ -97,15 +97,10 @@ function Wish({
   sort: string
   onRemove: (button: HTMLElement) => void
 }) {
-  const statuses = useStatuses()
+  const { listened } = useBuiltins()
   const change = useChange()
   const [hearing, setHearing] = useState(false)
-  const listened = statuses.data?.find((s) => s.builtin === 'listened')?.id
-  const unlistened = statuses.data?.find((s) => s.builtin === 'unlistened')?.id
-  // A switch says it all until a person adds statuses of their own.
-  const twoWay = statuses.data?.every((s) => s.builtin) ?? true
   const file = (status: number) => {
-    if (status === release.status_id) return
     if (status === listened) setHearing(true)
     else change.mutate({ id: release.id, status_id: status })
   }
@@ -140,36 +135,12 @@ function Wish({
           )}
         </div>
         <div className="wish-mine side">
-          {twoWay ? (
-            <label className="side-row switch">
-              <Glyph name="listen" />
-              <span className="side-name">Listened</span>
-              <input
-                type="checkbox"
-                role="switch"
-                checked={release.status_id !== null && release.status_id === listened}
-                disabled={change.isPending || listened === undefined || unlistened === undefined}
-                onChange={(e) => file(e.target.checked ? listened! : unlistened!)}
-              />
-            </label>
-          ) : (
-            <label className="side-row">
-              <Glyph name="listen" />
-              <span className="side-name">Status</span>
-              <select
-                value={release.status_id ?? ''}
-                disabled={change.isPending}
-                onChange={(e) => file(Number(e.target.value))}
-              >
-                {release.status_id === null && <option value="">Not set</option>}
-                {statuses.data?.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <Tracking
+            release={release}
+            pending={change.isPending}
+            onStatus={file}
+            onStop={() => change.mutate({ id: release.id, tracked: false })}
+          />
           <button
             className="side-row wished"
             disabled={change.isPending}

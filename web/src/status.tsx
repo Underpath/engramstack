@@ -3,7 +3,8 @@ import { useState, type FormEvent } from 'react'
 import { api, type Held, type Release, type ReleaseDetail, type Upgrade } from './api'
 import { Glyph } from './icons'
 import { ListenedDialog } from './ListenedDialog'
-import { releaseDate, timestamp, useChange, useStatuses } from './releases'
+import { releaseDate, timestamp, useChange } from './releases'
+import { Tracking, useBuiltins } from './tracking'
 import { ErrorNote, plural } from './ui'
 
 /** Choices for a release with files in a library, and for one without. */
@@ -93,7 +94,7 @@ export function StatusPanel({ id }: { id: string }) {
     queryKey: ['release', id],
     queryFn: () => api<ReleaseDetail>(`/releases/${id}`),
   })
-  const statuses = useStatuses()
+  const { listened } = useBuiltins()
   const change = useChange()
   const [note, setNote] = useState('')
   const [noting, setNoting] = useState(false)
@@ -101,16 +102,11 @@ export function StatusPanel({ id }: { id: string }) {
   if (query.error) return <ErrorNote error={query.error} />
   if (!query.data) return null
   const { release } = query.data
-  const listened = statuses.data?.find((s) => s.builtin === 'listened')?.id
-  const unlistened = statuses.data?.find((s) => s.builtin === 'unlistened')?.id
-  // A switch says it all until a person adds statuses of their own.
-  const twoWay = statuses.data?.every((s) => s.builtin) ?? true
 
   // A note typed before choosing is recorded with the choice.
-  const choose = (patch: { status_id?: number; wishlisted?: boolean }) =>
+  const choose = (patch: { status_id?: number; wishlisted?: boolean; tracked?: false }) =>
     change.mutate({ id, ...patch, note }, { onSuccess: () => setNote('') })
   const file = (status: number) => {
-    if (status === release.status_id) return
     if (status === listened) setHearing(true)
     else choose({ status_id: status })
   }
@@ -129,49 +125,14 @@ export function StatusPanel({ id }: { id: string }) {
 
   return (
     <ul aria-label="Your copy">
-      {twoWay ? (
-        <li>
-          <label className="side-row switch">
-            <Glyph name="listen" />
-            <span className="side-name">Listened</span>
-            <input
-              type="checkbox"
-              role="switch"
-              checked={release.status_id !== null && release.status_id === listened}
-              disabled={change.isPending || listened === undefined || unlistened === undefined}
-              onChange={(e) => file(e.target.checked ? listened! : unlistened!)}
-            />
-          </label>
-        </li>
-      ) : (
-        <li>
-          <label className="side-row">
-            <Glyph name="listen" />
-            <span className="side-name">Status</span>
-            <select
-              value={release.status_id ?? ''}
-              disabled={change.isPending}
-              onChange={(e) => file(Number(e.target.value))}
-            >
-              {release.status_id === null && <option value="">Not set</option>}
-              {statuses.data?.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </li>
-      )}
-      {/* A switch that is already off cannot queue something that has no status yet. */}
-      {twoWay && release.status_id === null && unlistened !== undefined && (
-        <li>
-          <button className="side-row" disabled={change.isPending} onClick={() => file(unlistened)}>
-            <span className="glyph" />
-            <span className="side-name">Mark as unlistened</span>
-          </button>
-        </li>
-      )}
+      <li>
+        <Tracking
+          release={release}
+          pending={change.isPending}
+          onStatus={file}
+          onStop={() => choose({ tracked: false })}
+        />
+      </li>
       <li>
         <button
           className={release.wishlisted ? 'side-row wished' : 'side-row'}

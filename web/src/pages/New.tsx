@@ -97,7 +97,7 @@ export function New() {
               <p>
                 Releases from artists you follow appear here if they come out after you start
                 following. To queue an older one, open it from <Link to="/artists">its artist</Link>{' '}
-                and mark it Unlistened.
+                and choose Track album.
               </p>
             </Empty>
           )}

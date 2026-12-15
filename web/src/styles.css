@@ -293,10 +293,6 @@ a.side-row > .glyph { color: var(--quiet); }
 .box .musicbrainz small { display: block; color: var(--quiet); }
 .releases .badge { flex: none; }
 .badge { padding: 2px 10px; font-size: 0.75rem; font-weight: 600; border-radius: 999px; background: color-mix(in srgb, var(--spot) 18%, transparent); }
-a.chip { display: inline-flex; align-items: center; min-height: 30px; padding: 2px 12px; font-size: 0.875rem; font-weight: 600; color: var(--ink); text-decoration: none; background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; }
-a.chip:hover { border-color: var(--quiet); }
-.details tr:has(.chip) > * { vertical-align: middle; }
-.details td > a.chip { margin-block: -4px; }
 .details { width: 100%; border-collapse: collapse; }
 .details th, .details td { padding: 9px 0; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .details tr:last-child > * { border-bottom: 0; }
@@ -645,6 +641,9 @@ a.pill:not(.action) { color: var(--ink); }
 .menu-panel [role='group'] button + button { margin-top: 2px; }
 .menu-panel [role='group'] button[aria-pressed='true']::after { content: '\2713'; }
 .menu-panel svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* Links that leave look as they do on an album's page. */
+.menu-panel ul { margin: 0; padding: 0; list-style: none; }
+.menu-panel .side-row .glyph { width: 18px; height: 18px; }
 .submenu-wrap { position: relative; }
 .submenu-items { --width: 210px; padding-left: 12px; }
 .submenu-wrap:is(.right, .left) .submenu-items { position: absolute; top: -7px; width: var(--width); padding: 6px; background: var(--solid); border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 24px 60px var(--shade); }
@@ -659,18 +658,6 @@ a.pill:not(.action) { color: var(--ink); }
 .submenu-wrap.left .submenu[aria-expanded='true'] svg { transform: rotate(180deg); }
 
 
-/* A pill that leads to another site wears that site's colour. */
-a.chip[data-site], .menu-panel a.chip[data-site] { border-color: transparent; color: #fff; }
-a.chip[data-site]:hover, .menu-panel a.chip[data-site]:hover { filter: brightness(1.12); border-color: rgb(255 255 255 / 0.6); }
-a.chip[data-site='bandcamp'], .menu-panel a.chip[data-site='bandcamp'] { background: #1da0c3; color: #04222b; }
-a.chip[data-site='qobuz'], .menu-panel a.chip[data-site='qobuz'] { background: #0062d6; }
-a.chip[data-site='musicbrainz'], .menu-panel a.chip[data-site='musicbrainz'] { background: #a83d7d; }
-a.chip[data-site='discogs'] { background: #333; border-color: #8a8a8a; }
-a.chip[data-site='lastfm'] { background: #c3000d; }
-a.chip[data-site='songkick'] { background: #d5003c; }
-a.chip[data-site='bandsintown'] { background: #00cec8; color: #04292a; }
-a.chip[data-site='wikidata'] { background: #2c7553; }
-.menu-panel a.chip[data-site] { justify-content: center; min-height: 32px; margin-top: 4px; font-weight: 600; border-radius: 10px; }
 
 /* Titles in the collection wrap to a second line before they are cut off. */
 .grid .card-title, .shelf .card-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; white-space: normal; line-height: 21px; }
@@ -765,3 +752,11 @@ html[data-step='previous']::view-transition-old(page) { animation-name: slide-ou
 html[data-step='previous']::view-transition-new(page) { animation-name: slide-in-left; }
 
 @media (max-width: 640px) { :root { --tabs: calc(74px + env(safe-area-inset-bottom)); } }
+
+/* Tracking: the line under the switch, and the button on the corner of a cover. */
+.side p.side-hint { margin: 0 0 6px 32px; font-size: 0.8125rem; line-height: 1.35; color: var(--quiet); }
+button.cover-track { display: grid; place-items: center; width: 40px; height: 40px; min-height: 0; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: color-mix(in srgb, var(--solid) 90%, transparent); backdrop-filter: blur(10px); box-shadow: 0 4px 16px var(--shade); pointer-events: auto; }
+
+/* How something with no files is owned, on the corner of its cover. */
+.shelved { display: block; position: relative; }
+.media-badge { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: 6px; background: color-mix(in srgb, var(--solid) 90%, transparent); font-size: 0.75rem; font-weight: 650; color: var(--ink); }

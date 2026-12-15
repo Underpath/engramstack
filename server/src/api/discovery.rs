@@ -49,7 +49,8 @@ SELECT DISTINCT ON (g.id) g.id, g.title, g.primary_type, g.secondary_types, \
        coalesce(ar.sort_name, g.artist_credit) AS artist_sort, \
        ua.since, coalesce(ua.backlog, false) AS backlog, ua.settings AS artist_settings, own.album_id, own.cover_id AS album_cover, \
        coalesce(own.partial, false) AS partial, s.status_id, \
-       coalesce(s.wishlisted, false) AS wishlisted, s.held, s.upgrades \
+       coalesce(s.wishlisted, false) AS wishlisted, s.held, s.upgrades, \
+       coalesce(s.untracked, false) AS untracked \
 FROM mb_release_groups g \
   LEFT JOIN pairs p ON p.release_group_id = g.id \
   LEFT JOIN artists ar ON ar.id = p.artist_id \
@@ -60,7 +61,6 @@ WHERE ($2::bigint IS NULL OR p.artist_id = $2) \
   AND ($3::text IS NULL OR g.id = $3) \
   AND CASE $4 \
         WHEN 'wishlist' THEN coalesce(s.wishlisted, false) \
-        WHEN 'held' THEN s.held IS NOT NULL \
         WHEN 'new' THEN s.status_id IN (SELECT id FROM unheard) OR ua.backlog OR (ua.since IS NOT NULL \
           AND g.first_release_date IS NOT NULL \
           AND g.first_release_date || substr('-01-01', greatest(length(g.first_release_date) - 3, 1)) \
@@ -91,6 +91,7 @@ struct Row {
     wishlisted: bool,
     held: Option<String>,
     upgrades: Option<bool>,
+    untracked: bool,
 }
 
 #[derive(Serialize)]
@@ -122,6 +123,9 @@ pub struct Release {
     /// The status was set by the person rather than worked out.
     #[serde(skip)]
     chosen: bool,
+    /// The person stopped tracking it, which holds against their settings.
+    #[serde(skip)]
+    untracked: bool,
     /// Owned on vinyl, CD or otherwise, as the person has said.
     held: Option<String>,
     /// Whether upgrades are suggested for this one.
@@ -173,17 +177,16 @@ fn release(person: &Person, row: Row) -> (Release, Prefs) {
     let date = row.date.as_deref().map(full_date);
     let new = matches!((&date, row.since), (Some(d), Some(s)) if *d >= s.to_string());
     let upcoming = date.as_ref().is_some_and(|d| *d > person.today);
-    let owned = row.album_id.is_some();
+    // Owned in any form, so listened to unless the person says otherwise.
+    let owned = row.album_id.is_some() || row.held.is_some();
     let status_id = row.status_id.or(if owned {
         Some(person.listened)
-    } else if (new || row.backlog) && prefs.follow && prefs.notify {
+    } else if !row.untracked && (new || row.backlog) && prefs.follow && prefs.notify {
         Some(person.unlistened)
     } else {
         None
     });
-    let wanted = owned
-        || row.held.is_some()
-        || prefs.shows(row.primary_type.as_deref(), &row.secondary_types);
+    let wanted = owned || prefs.shows(row.primary_type.as_deref(), &row.secondary_types);
     let cover_id = row.album_cover.or(row.archive_cover);
     let release = Release {
         id: row.id,
@@ -205,6 +208,7 @@ fn release(person: &Person, row: Row) -> (Release, Prefs) {
         upcoming,
         wanted,
         chosen: row.status_id.is_some(),
+        untracked: row.untracked,
         suggest: row.upgrades.unwrap_or(prefs.upgrades),
         held: row.held,
         buy: Vec::new(),
@@ -260,6 +264,7 @@ pub(crate) async fn announceable(state: &AppState, user_id: i64) -> ApiResult<Ve
                 && r.album_id.is_none()
                 && r.held.is_none()
                 && r.wanted
+                && !r.untracked
                 && prefs.follow
                 && prefs.notify
                 // Not if they have already said something about it.
@@ -292,7 +297,8 @@ pub async fn new_releases(user: User, State(state): State<AppState>) -> ApiResul
     };
     for (r, prefs) in releases(&state, user.id, &person, None, None, "new").await? {
         let unheard = r.status_id == Some(person.unlistened);
-        let fresh = (r.new || r.backlog) && r.wanted && prefs.follow && prefs.notify;
+        let fresh =
+            (r.new || r.backlog) && r.wanted && !r.untracked && prefs.follow && prefs.notify;
         if r.upcoming {
             if fresh {
                 out.upcoming.push(r);
@@ -361,11 +367,6 @@ pub async fn wishlist(user: User, State(state): State<AppState>) -> ApiResult<Js
         release.wished_at = added.get(&release.id).copied();
     }
     Ok(Json(list))
-}
-
-/// What a person owns other than as files.
-pub async fn held(user: User, State(state): State<AppState>) -> ApiResult<Json<Vec<Release>>> {
-    Ok(Json(listed(&state, user.id, "held").await?))
 }
 
 /// An official edition with recordings that nothing a person owns has.
@@ -602,6 +603,8 @@ pub async fn release_group(
 #[derive(Deserialize)]
 pub struct Change {
     status_id: Option<i64>,
+    /// False to stop tracking it. Giving it a status is what tracks it.
+    tracked: Option<bool>,
     wishlisted: Option<bool>,
     note: Option<String>,
     /// "digital", "vinyl", "cd", "cassette", "other", or empty for only what the libraries hold.
@@ -631,6 +634,11 @@ pub async fn set_state(
         .await?
         .pop()
         .ok_or(ApiError::NotFound)?;
+    if change.tracked == Some(false) && (release.album_id.is_some() || release.held.is_some()) {
+        return Err(ApiError::BadRequest(
+            "Something in your collection is always tracked.".into(),
+        ));
+    }
 
     let mut tx = state.db.begin().await?;
     sqlx::query(
@@ -642,6 +650,17 @@ pub async fn set_state(
     .execute(&mut *tx)
     .await?;
     let mut said = Vec::new();
+    if change.tracked == Some(false) {
+        sqlx::query(
+            "UPDATE release_group_state SET status_id = NULL, untracked = true \
+             WHERE user_id = $1 AND release_group_id = $2",
+        )
+        .bind(user.id)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+        said.push("Stopped tracking".to_string());
+    }
     if let Some(status) = change.status_id {
         let name: String =
             sqlx::query_scalar("SELECT name FROM statuses WHERE id = $1 AND user_id = $2")
@@ -651,7 +670,7 @@ pub async fn set_state(
                 .await?
                 .ok_or(ApiError::NotFound)?;
         sqlx::query(
-            "UPDATE release_group_state SET status_id = $3 \
+            "UPDATE release_group_state SET status_id = $3, untracked = false \
              WHERE user_id = $1 AND release_group_id = $2",
         )
         .bind(user.id)
@@ -738,6 +757,10 @@ pub async fn set_state(
         .await?;
     }
     tx.commit().await?;
+    // It now shows in the collection, so fetch its cover if that is still to be done.
+    if change.held.as_deref().is_some_and(|h| !h.is_empty()) && state.mb.is_some() {
+        mb::want_covers(&state, std::slice::from_ref(&id)).await?;
+    }
     if change.wishlisted == Some(true) {
         mb::want_editions(&state, &id).await?;
     }

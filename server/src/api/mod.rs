@@ -111,7 +111,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/releases/new", get(discovery::new_releases))
         .route("/releases/wishlist", get(discovery::wishlist))
-        .route("/releases/held", get(discovery::held))
         .route("/releases/upgrades", get(discovery::upgradable))
         .route("/releases/{id}", get(discovery::release_group))
         .route("/releases/{id}/state", post(discovery::set_state))
