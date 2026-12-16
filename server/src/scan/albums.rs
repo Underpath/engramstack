@@ -79,6 +79,53 @@ struct File {
     image_id: Option<i64>,
 }
 
+/// Where an album sits and what it is called, to tell whether files are of the same one.
+fn place(file: &File) -> (String, String) {
+    (
+        album_dir(&file.rel_path).to_string(),
+        name_key(&file.album_title),
+    )
+}
+
+/// A track with no release ID, in the folder of an album that has one and called the same, is
+/// that album's track with its tags left out, such as a hidden intro. It joins that album when
+/// there is only one such album and the track names no other album artist.
+fn fold_untagged(groups: &mut BTreeMap<String, Vec<File>>) {
+    let mut tagged = HashMap::<(String, String), Vec<String>>::new();
+    for (key, files) in groups.iter().filter(|(k, _)| k.starts_with("mb:")) {
+        for place in files.iter().map(place).collect::<HashSet<_>>() {
+            tagged.entry(place).or_default().push(key.clone());
+        }
+    }
+    let loose: Vec<String> = groups
+        .keys()
+        .filter(|k| !k.starts_with("mb:"))
+        .cloned()
+        .collect();
+    for key in loose {
+        let files = &groups[&key];
+        let places: HashSet<_> = files.iter().map(place).collect();
+        let Some(only) = places.iter().next().filter(|_| places.len() == 1) else {
+            continue;
+        };
+        let Some([target]) = tagged.get(only).map(Vec::as_slice) else {
+            continue;
+        };
+        let (artist, _) = album_artist(&groups[target]);
+        let same_artist = files.iter().all(|f| {
+            f.album_artist
+                .as_deref()
+                .is_none_or(|a| name_key(a) == name_key(&artist))
+        });
+        if files.iter().any(|f| f.release_mbid.is_some()) || !same_artist {
+            continue;
+        }
+        let target = target.clone();
+        let moved = groups.remove(&key).unwrap_or_default();
+        groups.entry(target).or_default().extend(moved);
+    }
+}
+
 fn most_common<T: Clone + Ord>(values: impl Iterator<Item = T>) -> Option<T> {
     let mut counts = BTreeMap::<T, usize>::new();
     for v in values {
@@ -187,7 +234,6 @@ pub async fn resolve(
     .fetch_all(&mut *db)
     .await?;
     let mut groups = BTreeMap::<String, Vec<File>>::new();
-    let mut albums_in_dir = HashMap::<String, HashSet<String>>::new();
     for r in rows {
         let key: String = r.try_get("album_key")?;
         let file = File {
@@ -206,11 +252,17 @@ pub async fn resolve(
             compilation: r.try_get("compilation")?,
             image_id: r.try_get("image_id")?,
         };
-        albums_in_dir
-            .entry(album_dir(&file.rel_path).to_string())
-            .or_default()
-            .insert(key.clone());
         groups.entry(key).or_default().push(file);
+    }
+    fold_untagged(&mut groups);
+    let mut albums_in_dir = HashMap::<String, HashSet<String>>::new();
+    for (key, files) in &groups {
+        for file in files {
+            albums_in_dir
+                .entry(album_dir(&file.rel_path).to_string())
+                .or_default()
+                .insert(key.clone());
+        }
     }
 
     // Folder covers, best name first, by the album folder they sit in.
@@ -296,4 +348,69 @@ pub async fn resolve(
         .execute(&mut *db)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(path: &str, artist: Option<&str>, release: Option<&str>) -> File {
+        File {
+            id: 0,
+            rel_path: path.into(),
+            album_title: "Reise, Reise".into(),
+            album_artist: artist.map(Into::into),
+            album_artist_mbid: None,
+            artist: None,
+            year: None,
+            release_mbid: release.map(Into::into),
+            release_group_mbid: None,
+            release_type: None,
+            compilation: false,
+            image_id: None,
+        }
+    }
+
+    fn keys(groups: &BTreeMap<String, Vec<File>>) -> Vec<(&str, usize)> {
+        groups.iter().map(|(k, v)| (k.as_str(), v.len())).collect()
+    }
+
+    #[test]
+    fn a_track_without_tags_joins_the_tagged_album_in_its_folder() {
+        let mut groups = BTreeMap::new();
+        groups.insert(
+            "mb:one".to_string(),
+            vec![
+                file("R/01.flac", Some("Rammstein"), Some("one")),
+                file("R/02.flac", Some("Rammstein"), Some("one")),
+            ],
+        );
+        groups.insert("t:loose".to_string(), vec![file("R/00.flac", None, None)]);
+        fold_untagged(&mut groups);
+        assert_eq!(keys(&groups), [("mb:one", 3)]);
+    }
+
+    #[test]
+    fn other_albums_are_left_alone() {
+        let tagged = |path: &str, release: &str| file(path, Some("Rammstein"), Some(release));
+        // A different folder, a different artist, or two tagged albums to choose from.
+        for (loose, others) in [
+            (file("S/00.flac", None, None), vec![]),
+            (file("R/00.flac", Some("Someone else"), None), vec![]),
+            (
+                file("R/00.flac", None, None),
+                vec![tagged("R/03.flac", "two")],
+            ),
+        ] {
+            let mut groups = BTreeMap::new();
+            groups.insert("mb:one".to_string(), vec![tagged("R/01.flac", "one")]);
+            if !others.is_empty() {
+                groups.insert("mb:two".to_string(), others);
+            }
+            groups.insert("t:loose".to_string(), vec![loose]);
+            let before = groups.len();
+            fold_untagged(&mut groups);
+            assert_eq!(groups.len(), before);
+        }
+    }
 }
