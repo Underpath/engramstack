@@ -2138,6 +2138,7 @@ async fn an_artist_with_too_many_releases_lists_the_newest() {
         .get(&format!("/api/artists/{}", album["artist_id"]), &admin)
         .await;
     assert_eq!(page["artist"]["release_count"], 70);
+    assert_eq!(page["artist"]["fetching"], false);
     assert_eq!(page["page_size"], 50);
     // The owned one, and the newest fifty of the rest: 1998 back to 1949.
     let listed = titles(&page["releases"]);

@@ -252,6 +252,7 @@ export function ArtistPage(): ReactNode {
       const data = q.state.data
       // The discography is fetched in the background the first time.
       if (data?.artist.tracked && data.artist.mbid && !data.artist.fetched_at) return 4000
+      if (data?.artist.fetching) return 8000
       return whileCoversPend(data?.releases)
     },
   })
@@ -367,6 +368,15 @@ export function ArtistPage(): ReactNode {
             </label>
           )}
         </div>
+        {artist.mbid && artist.tracked && artist.fetching && (
+          <p className="release-limit">
+            <Glyph name="clock" />
+            <span>
+              Still fetching this artist’s releases from MusicBrainz, so some are missing. They
+              appear here as it finishes.
+            </span>
+          </p>
+        )}
         {artist.mbid && artist.tracked && searching && (
           <p className="release-line">
             {missing.length} of {total.toLocaleString()} releases match “{word}”.
@@ -398,11 +408,13 @@ export function ArtistPage(): ReactNode {
         ) : !artist.fetched_at ? (
           <p className="quiet">Waiting for MusicBrainz.</p>
         ) : missing.length === 0 ? (
+          artist.fetching && !searching ? null : (
           <p className="quiet">
             {searching
               ? `None of this artist’s ${total.toLocaleString()} releases are called “${word}”. Releases in your collection are not searched here.`
               : 'Nothing, going by your release settings.'}
           </p>
+          )
         ) : (
           <ul className="shelf">
             {missing.map((r, i) => (

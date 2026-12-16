@@ -873,6 +873,8 @@ struct About {
     links: Stored<Vec<Link>>,
     fetched_at: Option<DateTime<Utc>>,
     release_count: Option<i32>,
+    /// Whether the releases are still being fetched from MusicBrainz, and not all are here yet.
+    fetching: bool,
     /// False for "Various Artists", which cannot be followed.
     tracked: bool,
     /// Added by name, rather than only found in a library.
@@ -905,7 +907,12 @@ pub struct ArtistPage {
 async fn about(state: &AppState, user: &User, id: i64) -> ApiResult<About> {
     sqlx::query_as(
         "SELECT a.id, a.name, a.mbid, a.kind, a.country, a.began, a.ended, a.disbanded, a.links, \
-                a.fetched_at, a.release_count, u.since IS NOT NULL AS tracked, \
+                a.fetched_at, a.release_count, \
+                (a.release_count > (SELECT count(*) FROM artist_release_groups x \
+                                    WHERE x.artist_id = a.id) \
+                 AND EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'artist' \
+                             AND j.ref = a.id::text)) AS fetching, \
+                u.since IS NOT NULL AS tracked, \
                 coalesce(u.added, false) AS added, \
                 a.portrait_id, a.portrait_credit, a.portrait_page, \
                 coalesce(u.since, current_date) AS since, coalesce(u.settings, '{}') AS settings \

@@ -216,6 +216,8 @@ export type ArtistAbout = {
   links: { type: string; url: string }[]
   fetched_at: string | null
   release_count: number | null
+  /** Still fetching from MusicBrainz, and not all the releases are here yet. */
+  fetching: boolean
   tracked: boolean
   /** Added by name, rather than only found in a library. */
   added: boolean
