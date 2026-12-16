@@ -34,14 +34,13 @@ pub const ONE_COPY: &str = "NOT (EXISTS (SELECT 1 FROM libraries sl \
 
 /// No album of this person's that is still there is of this release group (`g`).
 pub const NO_FILES: &str = "NOT EXISTS (SELECT 1 FROM albums a JOIN album_matches m ON m.album_id = a.id \
-      JOIN mb_releases r ON r.id = m.release_id \
-    WHERE r.release_group_id = g.id AND a.missing_since IS NULL \
+    WHERE m.release_group_id = g.id AND a.missing_since IS NULL \
       AND a.library_id IN (SELECT library_id FROM library_members WHERE user_id = $1))";
 
 /// Online data about an album, where there is a match.
 const MATCH_JOIN: &str = "LEFT JOIN album_matches m ON m.album_id = a.id \
     LEFT JOIN mb_releases r ON r.id = m.release_id \
-    LEFT JOIN mb_release_groups g ON g.id = r.release_group_id";
+    LEFT JOIN mb_release_groups g ON g.id = m.release_group_id";
 /// The person's pick, else by their cover order, which starts with what is on disk.
 const COVER: &str = "cover_for($1, a.id, a.cover_id, m.cover_id)";
 const TYPE: &str = "coalesce(a.release_type, lower(g.primary_type))";
@@ -206,7 +205,7 @@ pub async fn albums(
              'a' || lpad(a.id::text, 12, '0') AS tie, a.title, ar.id AS artist_id, ar.name AS artist, \
              ar.sort_name AS artist_sort, a.year, a.added_at, {COVER} AS cover_id, \
              {TYPE} AS release_type, a.missing_since IS NOT NULL AS missing, \
-             r.release_group_id AS known_as, m.release_id \
+             m.release_group_id AS known_as, m.release_id \
            FROM albums a JOIN artists ar ON ar.id = a.album_artist_id {MATCH_JOIN} \
            WHERE {MINE} AND {ONE_COPY} \
            UNION ALL \
@@ -363,7 +362,7 @@ pub async fn album(
     let mut album: Album = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT a.id, a.title, ar.id AS artist_id, ar.name AS artist, a.year, \
                 {TYPE} AS release_type, {COVER} AS cover_id, i.color, l.name AS library, \
-                a.missing_since IS NOT NULL AS missing, m.release_id, r.release_group_id \
+                a.missing_since IS NOT NULL AS missing, m.release_id, m.release_group_id \
          FROM albums a JOIN artists ar ON ar.id = a.album_artist_id {MATCH_JOIN} \
            JOIN libraries l ON l.id = a.library_id LEFT JOIN images i ON i.id = {COVER} \
          WHERE {MINE} AND a.id = $2"

@@ -258,7 +258,7 @@ function Strip({ source, here, id }: { source: Source; here: string; id: string 
     }
   }, [])
 
-  if (at < 0 || count < 2) return null
+  if (at < 0) return null
   return (
     <>
       <p className="place">
@@ -271,6 +271,7 @@ function Strip({ source, here, id }: { source: Source; here: string; id: string 
         <button
           className="previous"
           aria-label={`Previous: ${items[wrap(at - 1)].title}`}
+          disabled={count < 2}
           onClick={() => step(-1)}
         >
           <Glyph name="next" />
@@ -301,6 +302,7 @@ function Strip({ source, here, id }: { source: Source; here: string; id: string 
         <button
           className="following"
           aria-label={`Next: ${items[wrap(at + 1)].title}`}
+          disabled={count < 2}
           onClick={() => step(1)}
         >
           <Glyph name="next" />

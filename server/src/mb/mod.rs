@@ -235,6 +235,8 @@ async fn enqueue_urgent(db: &PgPool, album_id: i64) -> Result<(), sqlx::Error> {
 
 pub enum Decision {
     Use(String),
+    /// The album is that of the release group of this release, whichever edition it is.
+    Group(String),
     Retry,
     Reject,
 }
@@ -246,7 +248,7 @@ pub async fn decide(
     decision: Decision,
 ) -> Result<(), sqlx::Error> {
     let (new_state, source, wanted) = match &decision {
-        Decision::Use(id) => ("pending", Some("manual"), Some(id.as_str())),
+        Decision::Use(id) | Decision::Group(id) => ("pending", Some("manual"), Some(id.as_str())),
         Decision::Retry => ("pending", None, None),
         Decision::Reject => ("rejected", Some("manual"), None),
     };
@@ -258,9 +260,12 @@ pub async fn decide(
     .execute(&state.db)
     .await?;
     let reject = matches!(decision, Decision::Reject);
+    let group_only = matches!(decision, Decision::Group(_));
     sqlx::query(
         "UPDATE album_matches SET state = $2, source = $3, wanted_release = $4, note = NULL, \
+           group_only = $6, \
            release_id = CASE WHEN $5 THEN NULL ELSE release_id END, \
+           release_group_id = CASE WHEN $5 THEN NULL ELSE release_group_id END, \
            cover_id = CASE WHEN $5 THEN NULL ELSE cover_id END, \
            cover_checked_at = NULL, rev = rev + 1 \
          WHERE album_id = $1",
@@ -270,6 +275,7 @@ pub async fn decide(
     .bind(source)
     .bind(wanted)
     .bind(reject)
+    .bind(group_only)
     .execute(&state.db)
     .await?;
     if !reject {
@@ -454,15 +460,19 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
     match find(client, &files, wanted.as_deref()).await? {
         Matched::Release(release, source) if release.release_group.is_some() => {
             store::full_release(db, &release).await?;
+            let group = release.release_group.as_ref().map(|g| g.id.as_str());
             let updated = sqlx::query(
-                "UPDATE album_matches SET state = 'matched', source = $2, release_id = $3, \
-                   candidates = '[]', note = NULL, cover_id = NULL, cover_checked_at = NULL \
+                "UPDATE album_matches SET state = 'matched', source = $2, \
+                   release_id = CASE WHEN group_only THEN NULL ELSE $3 END, \
+                   release_group_id = $5, candidates = '[]', note = NULL, cover_id = NULL, \
+                   cover_checked_at = NULL \
                  WHERE album_id = $1 AND rev = $4",
             )
             .bind(album_id)
             .bind(source)
             .bind(&release.id)
             .bind(rev)
+            .bind(group)
             .execute(db)
             .await?;
             if updated.rows_affected() == 0 {
@@ -482,7 +492,8 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
             sqlx::query(
                 "UPDATE album_matches SET \
                    state = CASE WHEN $2 THEN 'unmatched' ELSE 'review' END, \
-                   release_id = NULL, cover_id = NULL, candidates = $3, note = $4 \
+                   release_id = NULL, release_group_id = NULL, cover_id = NULL, \
+                   candidates = $3, note = $4 \
                  WHERE album_id = $1 AND rev = $5",
             )
             .bind(album_id)
@@ -649,10 +660,10 @@ async fn fetch_editions(state: &AppState, client: &Client, group: &str) -> Resul
 }
 
 async fn fetch_cover(state: &AppState, client: &Client, album_id: i64) -> Result<(), JobError> {
-    let row: Option<(String, String, i32)> = sqlx::query_as(
-        "SELECT r.id, r.release_group_id, m.rev FROM album_matches m \
-           JOIN mb_releases r ON r.id = m.release_id JOIN albums a ON a.id = m.album_id \
-         WHERE m.album_id = $1 AND (a.cover_id IS NULL OR EXISTS \
+    let row: Option<(Option<String>, String, i32)> = sqlx::query_as(
+        "SELECT m.release_id, m.release_group_id, m.rev FROM album_matches m \
+           JOIN albums a ON a.id = m.album_id \
+         WHERE m.album_id = $1 AND m.release_group_id IS NOT NULL AND (a.cover_id IS NULL OR EXISTS \
            (SELECT 1 FROM user_settings WHERE cover_order <> 'disk'))",
     )
     .bind(album_id)
@@ -663,10 +674,12 @@ async fn fetch_cover(state: &AppState, client: &Client, album_id: i64) -> Result
     };
     let caps = image_caps(&state.db).await?;
     let mut bytes = None;
-    for path in [
-        format!("release/{release}"),
-        format!("release-group/{group}"),
-    ] {
+    // An album of no known edition has only the cover of its group.
+    let paths = release
+        .map(|release| format!("release/{release}"))
+        .into_iter()
+        .chain([format!("release-group/{group}")]);
+    for path in paths {
         match client.cover(&path, caps.max_bytes).await {
             Ok(found) => {
                 bytes = Some(found);
@@ -720,9 +733,9 @@ async fn fetch_cover_options(
     client: &Client,
     album_id: i64,
 ) -> Result<(), JobError> {
-    let found: Option<(String, String)> = sqlx::query_as(
-        "SELECT r.id, r.release_group_id FROM album_matches m \
-           JOIN mb_releases r ON r.id = m.release_id WHERE m.album_id = $1",
+    let found: Option<(Option<String>, String)> = sqlx::query_as(
+        "SELECT release_id, release_group_id FROM album_matches \
+         WHERE album_id = $1 AND release_group_id IS NOT NULL",
     )
     .bind(album_id)
     .fetch_optional(&state.db)
@@ -732,7 +745,7 @@ async fn fetch_cover_options(
     };
     let editions: Vec<Edition> = sqlx::query_as(
         "SELECT id, date, country, format FROM mb_releases WHERE release_group_id = $1 \
-         ORDER BY id <> $2, date NULLS LAST, id LIMIT $3",
+         ORDER BY id <> coalesce($2, ''), date NULLS LAST, id LIMIT $3",
     )
     .bind(&group)
     .bind(&release)

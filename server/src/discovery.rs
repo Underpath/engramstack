@@ -148,8 +148,7 @@ pub async fn clear_wishlist(db: &PgPool) -> Result<(), sqlx::Error> {
              SELECT 1 FROM albums a \
                JOIN library_members lm ON lm.library_id = a.library_id AND lm.user_id = s.user_id \
                JOIN album_matches m ON m.album_id = a.id \
-               JOIN mb_releases r ON r.id = m.release_id \
-             WHERE a.missing_since IS NULL AND r.release_group_id = s.release_group_id) \
+             WHERE a.missing_since IS NULL AND m.release_group_id = s.release_group_id) \
            RETURNING s.user_id, s.release_group_id) \
          INSERT INTO state_events (user_id, release_group_id, what) \
          SELECT user_id, release_group_id, 'Added to your collection and taken off the wishlist' \

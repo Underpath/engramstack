@@ -73,6 +73,9 @@ pub struct Unsettled {
 pub struct After {
     #[serde(default)]
     after: i64,
+    /// The albums marked as not being on MusicBrainz, rather than those waiting for a choice.
+    #[serde(default)]
+    rejected: bool,
 }
 
 pub async fn attention(
@@ -90,11 +93,13 @@ pub async fn attention(
                 m.note, m.candidates \
              FROM albums a JOIN album_matches m ON m.album_id = a.id \
                JOIN artists ar ON ar.id = a.album_artist_id \
-             WHERE {MINE} AND {ONE_COPY} AND m.state IN ('review', 'unmatched') AND a.id > $2 \
+             WHERE {MINE} AND {ONE_COPY} AND (CASE WHEN $3 THEN m.state = 'rejected' \
+                  ELSE m.state IN ('review', 'unmatched') END) AND a.id > $2 \
              ORDER BY a.id LIMIT 20"
         )))
         .bind(user.id)
         .bind(q.after)
+        .bind(q.rejected)
         .fetch_all(&state.db)
         .await?,
     ))
@@ -128,6 +133,9 @@ pub struct Match {
     source: Option<String>,
     note: Option<String>,
     release_id: Option<String>,
+    /// What the album is, even when which edition is not known.
+    release_group_id: Option<String>,
+    group_title: Option<String>,
     candidates: Stored<Vec<Candidate>>,
     #[sqlx(skip)]
     editions: Vec<Edition>,
@@ -142,8 +150,9 @@ pub async fn show(
 ) -> ApiResult<Json<Match>> {
     require_album(&state, &user, id).await?;
     let mut out: Match = sqlx::query_as(
-        "SELECT state, source, note, release_id, candidates FROM album_matches \
-         WHERE album_id = $1",
+        "SELECT m.state, m.source, m.note, m.release_id, m.release_group_id, g.title AS group_title, \
+                m.candidates FROM album_matches m \
+           LEFT JOIN mb_release_groups g ON g.id = m.release_group_id WHERE m.album_id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
@@ -153,19 +162,20 @@ pub async fn show(
         source: None,
         note: None,
         release_id: None,
+        release_group_id: None,
+        group_title: None,
         candidates: Stored(Vec::new()),
         editions: Vec::new(),
         enabled: false,
     });
     out.enabled = state.mb.is_some();
-    if let Some(release) = &out.release_id {
+    if let Some(group) = &out.release_group_id {
         out.editions = sqlx::query_as(
             "SELECT id AS release_id, title, date, country, format, disambiguation, \
                     track_count AS tracks FROM mb_releases \
-             WHERE release_group_id = (SELECT release_group_id FROM mb_releases WHERE id = $1) \
-             ORDER BY date NULLS LAST, id LIMIT 100",
+             WHERE release_group_id = $1 ORDER BY date NULLS LAST, id LIMIT 100",
         )
-        .bind(release)
+        .bind(group)
         .fetch_all(&state.db)
         .await?;
     }
@@ -224,7 +234,13 @@ fn release_id(input: &str) -> Option<String> {
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Action {
-    Use { release: String },
+    Use {
+        release: String,
+    },
+    /// The album is that of this release's group, whichever edition it is.
+    Group {
+        release: String,
+    },
     Retry,
     Reject,
 }
@@ -236,16 +252,22 @@ pub async fn decide(
     Json(action): Json<Action>,
 ) -> ApiResult<Json<serde_json::Value>> {
     require_album(&state, &user, id).await?;
+    let group = matches!(action, Action::Group { .. });
     let decision = match action {
-        Action::Use { release } => {
+        Action::Use { release } | Action::Group { release } => {
             if state.mb.is_none() {
                 return Err(off());
             }
-            Decision::Use(release_id(&release).ok_or_else(|| {
+            let id = release_id(&release).ok_or_else(|| {
                 ApiError::BadRequest(
                     "Paste the address of a release page on musicbrainz.org, or its ID.".into(),
                 )
-            })?)
+            })?;
+            if group {
+                Decision::Group(id)
+            } else {
+                Decision::Use(id)
+            }
         }
         Action::Retry => Decision::Retry,
         Action::Reject => Decision::Reject,

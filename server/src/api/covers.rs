@@ -90,7 +90,7 @@ pub async fn show(
     .await?;
     let (matched, searched, searching): (bool, bool, bool) = sqlx::query_as(
         "SELECT \
-           EXISTS (SELECT 1 FROM album_matches WHERE album_id = $1 AND release_id IS NOT NULL), \
+           EXISTS (SELECT 1 FROM album_matches WHERE album_id = $1 AND release_group_id IS NOT NULL), \
            EXISTS (SELECT 1 FROM album_matches WHERE album_id = $1 \
              AND options_found_at IS NOT NULL), \
            EXISTS (SELECT 1 FROM jobs WHERE kind = 'options' AND ref = $1::text)",

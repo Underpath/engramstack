@@ -1127,6 +1127,14 @@ async fn untagged_albums_are_searched_and_doubtful_ones_wait_for_a_person() {
     let found = app.match_of(&admin, &doubtful).await;
     assert_eq!(found["state"], "rejected");
     assert!(found["release_id"].is_null());
+    // An album marked as not on MusicBrainz leaves the review list but can still be found.
+    let skipped = app
+        .get("/api/matching/attention?rejected=true", &admin)
+        .await;
+    assert_eq!(skipped.as_array().unwrap().len(), 1);
+    assert_eq!(skipped[0]["id"], doubtful["id"]);
+    let waiting = app.get("/api/matching/attention", &admin).await;
+    assert_eq!(waiting.as_array().unwrap().len(), 1);
 
     let (status, _, _) = app
         .call(
@@ -2360,4 +2368,102 @@ async fn artists_with_nothing_released_lately_are_refreshed_less_often() {
     .unwrap();
     queued.sort();
     assert_eq!(queued, ["Lately", "Long ago, a fortnight"]);
+}
+
+#[tokio::test]
+async fn an_album_can_be_of_a_release_group_when_no_edition_is_the_same() {
+    let online = fake::Shared::default();
+    let artist = fake::id(850);
+    {
+        let mut o = online.lock().unwrap();
+        o.releases
+            .push(fake::release(1, 50, "Owned", "Duo", &["a", "b"]));
+        o.releases.push(fake::release(
+            2,
+            50,
+            "Owned",
+            "Duo",
+            &["a", "b", "c", "Bonus"],
+        ));
+        o.discographies.insert(
+            artist.clone(),
+            vec![group(50, "Owned", "Album", "1999", &[])],
+        );
+    }
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    // Three tracks, where the editions have two and four.
+    album_files(
+        &app.music().join("mine"),
+        "Owned",
+        "Duo",
+        &["a", "b", "c"],
+        &[],
+    );
+    let library = app.library(&admin, "mine").await;
+    app.run_jobs().await;
+
+    let album = app.album_titled(&admin, "Owned").await;
+    let found = app.match_of(&admin, &album).await;
+    assert_eq!(found["state"], "review");
+    let release = format!("/api/releases/{}", fake::id(50));
+
+    let path = format!("/api/albums/{}/match", album["id"]);
+    let pick = json!({"action": "group", "release": fake::id(1)});
+    let (status, _, _) = app.call("POST", &path, &admin, Some(pick)).await;
+    assert_eq!(status, StatusCode::OK);
+    app.run_jobs().await;
+
+    let found = app.match_of(&admin, &album).await;
+    assert_eq!(found["state"], "matched");
+    assert_eq!(found["source"], "manual");
+    assert!(found["release_id"].is_null(), "{found}");
+    assert_eq!(found["release_group_id"], fake::id(50).as_str());
+    assert_eq!(found["group_title"], "Owned");
+    // Its editions are listed to choose from, and the artist is known from it.
+    assert_eq!(found["editions"].as_array().unwrap().len(), 2);
+    let artist_mbid: Option<String> = sqlx::query_scalar(
+        "SELECT ar.mbid FROM albums a JOIN artists ar ON ar.id = a.album_artist_id WHERE a.id = $1",
+    )
+    .bind(album["id"].as_i64().unwrap())
+    .fetch_one(&app.state.db)
+    .await
+    .unwrap();
+    assert_eq!(artist_mbid.as_deref(), Some(artist.as_str()));
+
+    // It is owned, with nothing marking it as partial, and the larger edition is an upgrade.
+    let detail = app.get(&release, &admin).await;
+    assert_eq!(detail["release"]["album_id"], album["id"], "{detail}");
+    assert_eq!(detail["release"]["partial"], false);
+    assert_eq!(
+        detail["upgrades"][0]["tracks"],
+        json!(["Bonus"]),
+        "{detail}"
+    );
+    let shown = app
+        .get(&format!("/api/albums/{}", album["id"]), &admin)
+        .await;
+    assert_eq!(shown["release_group_id"], fake::id(50).as_str());
+
+    // A rescan leaves the choice alone.
+    app.rescan(library, true).await;
+    app.run_jobs().await;
+    let found = app.match_of(&admin, &album).await;
+    assert!(
+        found["release_id"].is_null() && found["state"] == "matched",
+        "{found}"
+    );
+
+    // Choosing an edition afterwards gives it one; saying it isn't on MusicBrainz takes the group away.
+    let pick = json!({"action": "use", "release": fake::id(2)});
+    app.call("POST", &path, &admin, Some(pick)).await;
+    app.run_jobs().await;
+    let found = app.match_of(&admin, &album).await;
+    assert_eq!(found["release_id"], fake::id(2).as_str());
+    assert_eq!(found["release_group_id"], fake::id(50).as_str());
+    app.call("POST", &path, &admin, Some(json!({"action": "reject"})))
+        .await;
+    let found = app.match_of(&admin, &album).await;
+    assert!(found["release_group_id"].is_null(), "{found}");
+    assert!(app.get(&release, &admin).await["release"]["album_id"].is_null());
 }

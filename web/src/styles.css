@@ -714,6 +714,7 @@ button.card-more:hover:not(:disabled), button.card-more[aria-expanded='true'] { 
 .crate { position: fixed; z-index: 9; inset: auto 0 0 0; display: flex; align-items: center; gap: 10px; padding: 8px 16px; background: color-mix(in srgb, var(--solid) 88%, transparent); backdrop-filter: blur(20px); border-top: 1px solid var(--rule); }
 .crate > button { flex: none; display: grid; place-items: center; width: 40px; height: 56px; padding: 0; }
 .crate > .previous svg { scale: -1 1; }
+.crate > button:disabled { visibility: hidden; }
 /* Centred, so that the one on the page stays in the middle where not all of them fit. */
 .crate ol { display: flex; flex: 1; justify-content: center; align-items: center; gap: 10px; min-width: 0; height: 92px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
 .crate li { flex: none; }
@@ -785,3 +786,28 @@ button.older-tile span { color: var(--quiet); font-size: 0.875rem; line-height: 
 button.older-tile em { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-style: normal; font-size: 0.9375rem; font-weight: 650; }
 button.older-tile em .glyph { width: 16px; height: 16px; }
 mark { background: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+
+/* Saying what an album is: the album, one of its editions, or not on MusicBrainz. */
+.settle .opts { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.settle .opt {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer;
+  display: grid; grid-template-columns: minmax(0, 1fr) 18px; gap: 4px 16px; align-items: center;
+  padding: 14px 16px; border: 1px solid var(--rule); border-radius: 12px; background: var(--panel);
+}
+.settle .opt:hover { border-color: var(--quiet); }
+.settle .opt:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settle .opt[disabled] { opacity: 0.6; cursor: default; }
+.settle .opt.lead { border-color: var(--accent); }
+.settle .opt .d { grid-column: 1; color: var(--quiet); font-size: 0.875rem; line-height: 1.4; }
+.settle .opt .badge { margin-left: 8px; }
+.settle .opt svg {
+  grid-column: 2; grid-row: 1 / span 2; width: 18px; height: 18px; fill: none;
+  stroke: var(--quiet); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.settle .steps { display: grid; gap: 14px; margin-top: 12px; max-width: 60ch; }
+.settle .steps p { margin: 0; }
+.settle .back {
+  all: unset; display: block; width: fit-content; margin-top: 10px; cursor: pointer;
+  color: var(--quiet); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px;
+}
+.settle .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

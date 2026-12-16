@@ -30,13 +30,14 @@ fn done() -> Empty {
 const RELEASES: &str = "\
 WITH mine AS (SELECT library_id FROM library_members WHERE user_id = $1), \
 own AS ( \
-  SELECT DISTINCT ON (r.release_group_id) r.release_group_id, a.id AS album_id, \
+  SELECT DISTINCT ON (m.release_group_id) m.release_group_id, a.id AS album_id, \
          cover_for($1, a.id, a.cover_id, m.cover_id) AS cover_id, \
-         m.track_count < r.track_count AS partial \
+         coalesce(m.track_count < r.track_count, false) AS partial \
   FROM albums a JOIN album_matches m ON m.album_id = a.id \
-    JOIN mb_releases r ON r.id = m.release_id \
+    LEFT JOIN mb_releases r ON r.id = m.release_id \
   WHERE a.library_id IN (SELECT library_id FROM mine) AND a.missing_since IS NULL \
-  ORDER BY r.release_group_id, m.track_count DESC, a.id), \
+    AND m.release_group_id IS NOT NULL \
+  ORDER BY m.release_group_id, m.track_count DESC, a.id), \
 pairs AS ( \
   SELECT artist_id, release_group_id FROM artist_release_groups \
   UNION SELECT aa.artist_id, own.release_group_id FROM own \
@@ -401,11 +402,11 @@ struct Extra {
 /// often carry different recording IDs.
 const EXTRAS: &str = "\
 WITH own AS ( \
-  SELECT a.id AS album_id, r.release_group_id AS group_id, r.id AS release_id \
+  SELECT a.id AS album_id, m.release_group_id AS group_id, m.release_id \
   FROM albums a JOIN album_matches m ON m.album_id = a.id \
-    JOIN mb_releases r ON r.id = m.release_id \
   WHERE a.library_id IN (SELECT library_id FROM library_members WHERE user_id = $1) \
-    AND a.missing_since IS NULL AND ($2::text IS NULL OR r.release_group_id = $2)), \
+    AND a.missing_since IS NULL AND m.release_group_id IS NOT NULL \
+    AND ($2::text IS NULL OR m.release_group_id = $2)), \
 mine AS ( \
   SELECT own.group_id, own.album_id, 'files' AS source, f.recording_mbid AS recording_id, f.title \
   FROM own JOIN files f ON f.album_id = own.album_id \

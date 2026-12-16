@@ -128,6 +128,9 @@ export type Match = {
   source: 'tags' | 'search' | 'manual' | null
   note: string | null
   release_id: string | null
+  /** What the album is, even when which edition is not known. */
+  release_group_id: string | null
+  group_title: string | null
   candidates: Candidate[]
   editions: Omit<Candidate, 'artist'>[]
   enabled: boolean
