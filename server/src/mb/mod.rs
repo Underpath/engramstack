@@ -5,7 +5,9 @@ mod portraits;
 pub mod score;
 pub mod store;
 
-use std::{sync::Arc, time::Duration};
+use std::{collections::HashSet, sync::Arc, time::Duration};
+
+use chrono::Datelike;
 
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool, types::Json};
@@ -35,6 +37,15 @@ const REFRESH: i32 = 40;
 const MAX_STORED: usize = 5000;
 /// How often a followed artist is looked at again.
 const REFRESH_DAYS: i32 = 3;
+/// An artist whose newest release is from this many years ago or more is looked at only every
+/// `DORMANT_DAYS`, as a new one is unlikely.
+const ACTIVE_YEARS: i32 = 5;
+const DORMANT_DAYS: i32 = 14;
+/// Artists with more release groups than this are refreshed by asking only for what is new.
+const LONG_LIST: i32 = 100;
+/// How long such an artist goes between reading the whole list, which catches anything the
+/// quicker way cannot, such as a release added with an old date.
+const FULL_READ_DAYS: i32 = 30;
 /// Failures other than "busy" before a job is dropped.
 const MAX_ATTEMPTS: i32 = 8;
 const MAX_CANDIDATES: usize = 8;
@@ -122,14 +133,20 @@ pub async fn enqueue_new(db: &PgPool) -> Result<(), sqlx::Error> {
     schedule_artists(db).await
 }
 
-/// Queues artists never looked up, and followed ones not looked at for a few days.
+/// Queues artists never looked up, and followed ones not looked at for a few days. Those with
+/// nothing released lately are looked at less often.
 pub async fn schedule_artists(db: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO jobs (kind, ref, priority) \
          SELECT 'artist', a.id::text, CASE WHEN a.fetched_at IS NULL THEN $1 ELSE $2 END \
          FROM artists a \
          WHERE a.mbid IS NOT NULL AND a.mbid <> '89ad4ac3-39f7-470e-963a-56509c546377' \
-           AND (a.fetched_at IS NULL OR a.fetched_at < now() - make_interval(days => $3)) \
+           AND (a.fetched_at IS NULL OR (a.fetched_at < now() - make_interval(days => $3) \
+             AND (a.fetched_at < now() - make_interval(days => $5) OR coalesce(( \
+               SELECT max(left(g.first_release_date, 4)) FROM artist_release_groups x \
+                 JOIN mb_release_groups g ON g.id = x.release_group_id \
+               WHERE x.artist_id = a.id AND g.first_release_date ~ '^[0-9]{4}'), '0') \
+               >= (extract(year FROM now())::int - $4)::text))) \
            AND EXISTS (SELECT 1 FROM user_artists u WHERE u.artist_id = a.id) \
          ORDER BY a.fetched_at NULLS FIRST, a.id \
          ON CONFLICT DO NOTHING",
@@ -137,6 +154,8 @@ pub async fn schedule_artists(db: &PgPool) -> Result<(), sqlx::Error> {
     .bind(ARTIST)
     .bind(REFRESH)
     .bind(REFRESH_DAYS)
+    .bind(ACTIVE_YEARS)
+    .bind(DORMANT_DAYS)
     .execute(db)
     .await?;
     Ok(())
@@ -814,25 +833,20 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
         }
         Err(e) => return Err(e.into()),
     };
-    let mut groups = Vec::new();
-    let mut count;
-    loop {
-        let page = client.discography(&mbid, groups.len()).await?;
-        count = page.release_group_count;
-        let got = page.release_groups.len();
-        groups.extend(page.release_groups);
-        if got == 0 || groups.len() as i32 >= count {
-            break;
+    let (groups, count, full) = match newer_releases(state, client, id, &mbid).await? {
+        Some((groups, count)) => (groups, count, false),
+        None => {
+            let (mut groups, count) = all_releases(client, &mbid).await?;
+            // MusicBrainz gives them in no order that helps, so the newest are picked out here.
+            groups.sort_by(|a, b| {
+                b.first_release_date
+                    .cmp(&a.first_release_date)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
+            groups.truncate(MAX_STORED);
+            (groups, count, true)
         }
-    }
-
-    // MusicBrainz gives them in no order that helps, so the newest are picked out here.
-    groups.sort_by(|a, b| {
-        b.first_release_date
-            .cmp(&a.first_release_date)
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    groups.truncate(MAX_STORED);
+    };
 
     let mut tx = db.begin().await?;
     let span = artist.life_span.as_ref();
@@ -850,7 +864,8 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
         .collect();
     sqlx::query(
         "UPDATE artists SET kind = $2, country = $3, began = $4, ended = $5, disbanded = $6, \
-           links = $7, release_count = $8, fetched_at = now() WHERE id = $1",
+           links = $7, release_count = $8, fetched_at = now(), \
+           full_at = CASE WHEN $9 THEN now() ELSE full_at END WHERE id = $1",
     )
     .bind(id)
     .bind(text(artist.kind.as_ref()))
@@ -860,17 +875,20 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
     .bind(span.and_then(|s| s.ended).unwrap_or(false))
     .bind(Json(links))
     .bind(count)
+    .bind(full)
     .execute(&mut *tx)
     .await?;
-    // Anything somebody has done something with stays, however old it is.
-    sqlx::query(
-        "DELETE FROM artist_release_groups x WHERE x.artist_id = $1 AND NOT EXISTS ( \
-           SELECT 1 FROM release_group_state s WHERE s.release_group_id = x.release_group_id \
-             AND (s.wishlisted OR s.held IS NOT NULL OR s.status_id IS NOT NULL))",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await?;
+    if full {
+        // Anything somebody has done something with stays, however old it is.
+        sqlx::query(
+            "DELETE FROM artist_release_groups x WHERE x.artist_id = $1 AND NOT EXISTS ( \
+               SELECT 1 FROM release_group_state s WHERE s.release_group_id = x.release_group_id \
+                 AND (s.wishlisted OR s.held IS NOT NULL OR s.status_id IS NOT NULL))",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    }
     for group in &groups {
         store::listed_group(&mut tx, group, &name).await?;
         sqlx::query(
@@ -895,6 +913,94 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
     .await?;
     state.cover_wake.notify_one();
     Ok(())
+}
+
+/// Every release group of an artist, and how many MusicBrainz says there are.
+async fn all_releases(
+    client: &Client,
+    mbid: &str,
+) -> Result<(Vec<client::ReleaseGroup>, i32), FetchError> {
+    let mut groups = Vec::new();
+    let mut count;
+    loop {
+        let page = client.discography(mbid, groups.len()).await?;
+        count = page.release_group_count;
+        let got = page.release_groups.len();
+        groups.extend(page.release_groups);
+        if got == 0 || groups.len() as i32 >= count {
+            break;
+        }
+    }
+    Ok((groups, count))
+}
+
+/// For an artist with a long list that was read in full not long ago: whatever is new, found by
+/// asking for releases from the year of the newest one held (or this year, if that is further
+/// off, as announced releases are dated ahead). Nothing is asked for when the count is the same.
+/// None when that cannot be trusted, and the whole list should be read: the count fell, or
+/// fewer turned up than the count says were added, so something was added with an older date.
+async fn newer_releases(
+    state: &AppState,
+    client: &Client,
+    artist: i64,
+    mbid: &str,
+) -> Result<Option<(Vec<client::ReleaseGroup>, i32)>, JobError> {
+    let db = &state.db;
+    let (before, recent): (Option<i32>, bool) = sqlx::query_as(
+        "SELECT release_count, coalesce(full_at > now() - make_interval(days => $2), false) \
+         FROM artists WHERE id = $1",
+    )
+    .bind(artist)
+    .bind(FULL_READ_DAYS)
+    .fetch_one(db)
+    .await?;
+    let newest: Option<String> = sqlx::query_scalar(
+        "SELECT max(left(g.first_release_date, 4)) FROM artist_release_groups x \
+         JOIN mb_release_groups g ON g.id = x.release_group_id \
+         WHERE x.artist_id = $1 AND g.first_release_date ~ '^[0-9]{4}'",
+    )
+    .bind(artist)
+    .fetch_one(db)
+    .await?;
+    let (Some(before), true, Some(newest)) = (before, recent, newest) else {
+        return Ok(None);
+    };
+    let Ok(newest) = newest.parse::<i32>() else {
+        return Ok(None);
+    };
+    if before <= LONG_LIST {
+        return Ok(None);
+    }
+    let count = client.discography_count(mbid).await?;
+    if count == before {
+        return Ok(Some((Vec::new(), count)));
+    }
+    if count < before {
+        return Ok(None);
+    }
+    let year = newest.min(chrono::Utc::now().year());
+    let mut found: Vec<client::ReleaseGroup> = Vec::new();
+    loop {
+        let page = client.discography_since(mbid, year, found.len()).await?;
+        let got = page.release_groups.len();
+        found.extend(page.release_groups);
+        if got == 0 || found.len() as i32 >= page.release_group_count || found.len() > 1000 {
+            break;
+        }
+    }
+    let known: HashSet<String> = sqlx::query_scalar(
+        "SELECT release_group_id FROM artist_release_groups WHERE artist_id = $1",
+    )
+    .bind(artist)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect();
+    found.retain(|g| !known.contains(&g.id));
+    if (found.len() as i32) < count - before {
+        return Ok(None);
+    }
+    Ok(Some((found, count)))
 }
 
 async fn fetch_portrait(state: &AppState, client: &Client, id: i64) -> Result<(), JobError> {

@@ -80,6 +80,10 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
 - An artist's page lists their newest 50 releases that are not in your collection, with a note
   saying so. A box at the end shows 50 more at a time, and a box beside the heading finds any
   release by title, however old. Anything you have wishlisted, owned or given a status stays listed.
+  Every three days, an artist with over 100 releases is checked by asking MusicBrainz only for
+  the count, and for releases from the newest year held on if it went up. The whole list is read
+  again if the count fell, if fewer turned up than were added, or after a month.
+  Artists who have released nothing in the last five years are checked every two weeks instead.
 
 ## Buying, editions and covers
 

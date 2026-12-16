@@ -214,7 +214,8 @@ pub struct Artist {
 pub struct Discography {
     #[serde(default)]
     pub release_groups: Vec<ReleaseGroup>,
-    #[serde(default)]
+    /// Called `count` in a search.
+    #[serde(default, alias = "count")]
     pub release_group_count: i32,
 }
 
@@ -444,6 +445,41 @@ impl Client {
             &[
                 ("artist", artist),
                 ("release-group-status", "website-default"),
+                ("limit", "100"),
+                ("offset", &offset.to_string()),
+            ],
+        )
+        .await
+    }
+
+    /// How many release groups an artist has, for the price of a single small request.
+    pub async fn discography_count(&self, artist: &str) -> Result<i32, FetchError> {
+        let found: Discography = self
+            .get(
+                "/release-group",
+                &[
+                    ("artist", artist),
+                    ("release-group-status", "website-default"),
+                    ("limit", "1"),
+                ],
+            )
+            .await?;
+        Ok(found.release_group_count)
+    }
+
+    /// One page of an artist's release groups first released in `year` or later. A search can
+    /// filter by date, which a plain list cannot.
+    pub async fn discography_since(
+        &self,
+        artist: &str,
+        year: i32,
+        offset: usize,
+    ) -> Result<Discography, FetchError> {
+        let query = format!("arid:{artist} AND firstreleasedate:[{year} TO *]");
+        self.get(
+            "/release-group",
+            &[
+                ("query", &query),
                 ("limit", "100"),
                 ("offset", &offset.to_string()),
             ],

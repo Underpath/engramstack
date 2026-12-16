@@ -801,16 +801,47 @@ mod fake {
         State(online): State<Shared>,
         Query(q): Query<HashMap<String, String>>,
     ) -> Response {
-        if let Some(busy) = turn(&online, format!("discography {}", q["artist"])) {
+        // A search is for releases from a year on; a list of one is a count.
+        let query = q.get("query").cloned().unwrap_or_default();
+        let artist = match q.get("artist") {
+            Some(a) => a.clone(),
+            None => query[5..41].to_string(),
+        };
+        let since = query
+            .split("firstreleasedate:[")
+            .nth(1)
+            .and_then(|s| s.split(' ').next()?.parse::<u32>().ok());
+        let what = match (since, q.get("limit").map(String::as_str)) {
+            (Some(year), _) => format!("since {artist} {year}"),
+            (None, Some("1")) => format!("count {artist}"),
+            _ => format!("discography {artist}"),
+        };
+        if let Some(busy) = turn(&online, what) {
             return busy;
         }
         let online = online.lock().unwrap();
         let groups = online
             .discographies
-            .get(&q["artist"])
+            .get(&artist)
             .cloned()
             .unwrap_or_default();
-        Json(json!({"release-group-count": groups.len(), "release-groups": groups})).into_response()
+        if let Some(year) = since {
+            let found: Vec<Value> = groups
+                .into_iter()
+                .filter(|g| {
+                    g["first-release-date"]
+                        .as_str()
+                        .and_then(|d| d.get(..4)?.parse::<u32>().ok())
+                        .is_some_and(|y| y >= year)
+                })
+                .collect();
+            return Json(json!({"count": found.len(), "release-groups": found})).into_response();
+        }
+        let shown: Vec<Value> = match q.get("limit").map(String::as_str) {
+            Some("1") => groups.iter().take(1).cloned().collect(),
+            _ => groups.clone(),
+        };
+        Json(json!({"release-group-count": groups.len(), "release-groups": shown})).into_response()
     }
 
     async fn cover(
@@ -2157,4 +2188,176 @@ async fn an_artist_with_too_many_releases_lists_the_newest() {
     let found = app.get(&format!("{url}?q=old%2039"), &admin).await;
     assert_eq!(titles(&found["releases"]), ["Old 39"]);
     assert_eq!(found["older"], 0);
+}
+
+#[tokio::test]
+async fn a_long_artist_list_is_refreshed_by_asking_for_what_is_new() {
+    let online = fake::Shared::default();
+    let artist = fake::id(850);
+    {
+        let mut o = online.lock().unwrap();
+        o.releases
+            .push(fake::release(1, 50, "Owned", "Duo", &["a"]));
+        let mut groups = vec![group(50, "Owned", "Album", "1999", &[])];
+        for n in 0..120u32 {
+            let date = (1900 + n).to_string();
+            groups.push(group(100 + n, &format!("Old {n}"), "Album", &date, &[]));
+        }
+        o.discographies.insert(artist.clone(), groups);
+    }
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    album_files(
+        &app.music().join("mine"),
+        "Owned",
+        "Duo",
+        &["a"],
+        &[(ItemKey::MusicBrainzReleaseId, &fake::id(1))],
+    );
+    app.library(&admin, "mine").await;
+    app.run_jobs().await;
+    let album = app.album_titled(&admin, "Owned").await;
+    let url = format!("/api/artists/{}?limit=500", album["artist_id"]);
+    let count = async || {
+        app.get(&url, &admin).await["releases"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(count().await, 121);
+    let asked = |online: &fake::Shared| std::mem::take(&mut online.lock().unwrap().requests);
+    let refresh = async || {
+        sqlx::query("UPDATE artists SET fetched_at = now() - interval '4 days'")
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO jobs (kind, ref, priority) SELECT 'artist', id::text, 40 FROM artists WHERE mbid IS NOT NULL ON CONFLICT DO NOTHING")
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        app.run_jobs().await;
+    };
+    asked(&online);
+
+    // Nothing new: only the count is asked for.
+    refresh().await;
+    let requests = asked(&online);
+    assert!(
+        requests.iter().any(|r| r.starts_with("count ")),
+        "{requests:?}"
+    );
+    assert!(
+        !requests
+            .iter()
+            .any(|r| r.starts_with("discography ") || r.starts_with("since "))
+    );
+    assert_eq!(count().await, 121);
+
+    // Something new: found by asking for releases from the year of the newest one held.
+    online
+        .lock()
+        .unwrap()
+        .discographies
+        .get_mut(&artist)
+        .unwrap()
+        .push(group(400, "Brand new", "Album", "2021", &[]));
+    refresh().await;
+    let requests = asked(&online);
+    assert!(
+        requests.iter().any(|r| r.ends_with(" 2019")),
+        "{requests:?}"
+    );
+    assert!(!requests.iter().any(|r| r.starts_with("discography ")));
+    assert_eq!(count().await, 122);
+
+    // Something added with an old date cannot be found that way, so the whole list is read.
+    online
+        .lock()
+        .unwrap()
+        .discographies
+        .get_mut(&artist)
+        .unwrap()
+        .push(group(401, "Found in the attic", "Album", "1950", &[]));
+    refresh().await;
+    let requests = asked(&online);
+    assert!(
+        requests.iter().any(|r| r.starts_with("discography ")),
+        "{requests:?}"
+    );
+    assert_eq!(count().await, 123);
+
+    // A month on, the whole list is read in any case.
+    sqlx::query("UPDATE artists SET full_at = now() - interval '31 days'")
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    refresh().await;
+    assert!(asked(&online).iter().any(|r| r.starts_with("discography ")));
+}
+
+#[tokio::test]
+async fn artists_with_nothing_released_lately_are_refreshed_less_often() {
+    let app = App::start(None).await;
+    let admin = app.admin().await;
+    let _ = admin;
+    let db = &app.state.db;
+    let year = chrono::Datelike::year(&chrono::Utc::now());
+    // (name, newest release, days since last looked at)
+    let artists = [
+        ("Lately", Some(year - 4), 4),
+        ("Lately but soon", Some(year - 4), 2),
+        ("Long ago", Some(year - 6), 4),
+        ("Long ago, a fortnight", Some(year - 6), 15),
+        ("Nothing listed", None, 4),
+    ];
+    for (n, (name, newest, days)) in artists.iter().enumerate() {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO artists (name, sort_name, name_key, mbid, fetched_at) \
+             VALUES ($1, $1, $1, $2, now() - make_interval(days => $3)) RETURNING id",
+        )
+        .bind(name)
+        .bind(fake::id(700 + n as u32))
+        .bind(days)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_artists (user_id, artist_id) SELECT id, $1 FROM users LIMIT 1",
+        )
+        .bind(id)
+        .execute(db)
+        .await
+        .unwrap();
+        if let Some(newest) = newest {
+            let group = fake::id(750 + n as u32);
+            sqlx::query(
+                "INSERT INTO mb_release_groups (id, title, artist_credit, first_release_date) \
+                 VALUES ($1, 'Album', $2, $3)",
+            )
+            .bind(&group)
+            .bind(name)
+            .bind(newest.to_string())
+            .execute(db)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO artist_release_groups (artist_id, release_group_id) VALUES ($1, $2)",
+            )
+            .bind(id)
+            .bind(&group)
+            .execute(db)
+            .await
+            .unwrap();
+        }
+    }
+    sqlx::query("DELETE FROM jobs").execute(db).await.unwrap();
+    mb::schedule_artists(db).await.unwrap();
+    let mut queued: Vec<String> = sqlx::query_scalar(
+        "SELECT a.name FROM jobs j JOIN artists a ON a.id::text = j.ref WHERE j.kind = 'artist'",
+    )
+    .fetch_all(db)
+    .await
+    .unwrap();
+    queued.sort();
+    assert_eq!(queued, ["Lately", "Long ago, a fortnight"]);
 }
