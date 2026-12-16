@@ -806,8 +806,23 @@ mark { background: color-mix(in srgb, var(--accent) 38%, transparent); color: in
 }
 .settle .steps { display: grid; gap: 14px; margin-top: 12px; max-width: 60ch; }
 .settle .steps p { margin: 0; }
-.settle .back {
+.settle .back, .panel .back {
   all: unset; display: block; width: fit-content; margin-top: 10px; cursor: pointer;
   color: var(--quiet); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px;
 }
-.settle .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.settle .back:focus-visible, .panel .back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Working on a match: replaces the box's actions in place, with its own heading and a way out. */
+.musicbrainz .panel { display: grid; gap: 10px; width: 100%; padding-top: 12px; border-top: 1px solid var(--rule); animation: panel-open 0.18s ease-out; }
+.unsettled .panel { display: grid; gap: 10px; margin-top: 8px; animation: panel-open 0.18s ease-out; }
+.unsettled .panel h4 { margin: 0; font-size: 1rem; }
+.settle { width: 100%; }
+@keyframes panel-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .panel { animation: none !important; } }
+.settle h4 { margin: 0; font-size: 0.9375rem; }
+
+.settle .foot { width: 100%; padding-top: 10px; border-top: 1px solid var(--rule); }
+.settle .foot .back { margin-top: 0; }
+.panel .foot { width: 100%; padding-top: 10px; border-top: 1px solid var(--rule); }
+.side-name .link { all: unset; cursor: pointer; margin-left: 6px; color: var(--quiet); font-size: 0.875rem; text-decoration: underline; text-underline-offset: 3px; }
+.side-name .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

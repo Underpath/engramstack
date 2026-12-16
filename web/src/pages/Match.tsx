@@ -144,8 +144,15 @@ function Settle({
   current,
   group,
   summary,
+  start = 'choose',
+  onClose,
+  heading,
 }: {
+  heading?: string
   album: { id: number; title: string; artist: string }
+  /** Where to begin. Going back from there leaves, if there is somewhere to leave to. */
+  start?: 'choose' | 'editions' | 'find'
+  onClose?: () => void
   /** The editions of the album, or the likeliest ones. */
   editions: Candidate[]
   /** The edition the album is matched to now, if any. */
@@ -155,12 +162,14 @@ function Settle({
   summary?: string
 }) {
   const decide = useDecide(album.id)
-  const [step, setStep] = useState<'choose' | 'confirm' | 'editions' | 'find'>('choose')
+  const [step, setStep] = useState<'choose' | 'confirm' | 'editions' | 'find'>(start)
   const best = editions[0]
   const busy = decide.isPending
+  const leaves = step === start && !!onClose
+  const goBack = () => (leaves ? onClose() : setStep('choose'))
   const back = (
-    <button className="back" onClick={() => setStep('choose')}>
-      Back
+    <button className="back" onClick={goBack}>
+      {leaves ? 'Cancel' : 'Back'}
     </button>
   )
   const nothing = group || current
@@ -168,6 +177,7 @@ function Settle({
     <div className="settle">
       {step === 'choose' && (
         <>
+          {heading && <h4>{heading}</h4>}
           {summary && <p className="quiet">{summary}</p>}
           <ul className="opts">
             {best && (
@@ -186,8 +196,11 @@ function Settle({
             )}
             {editions.length > 0 && (
               <li>
-                <button className="opt" onClick={() => setStep('editions')}>
-                  <strong>It’s one of the editions</strong>
+                <button className={current ? 'opt lead' : 'opt'} onClick={() => setStep('editions')}>
+                  <strong>
+                    It’s one of the editions
+                    {current && <span className="badge">Current</span>}
+                  </strong>
                   <span className="d">Choose the edition that matches your release.</span>
                   <Chevron />
                 </button>
@@ -213,6 +226,7 @@ function Settle({
               Match again from the files
             </button>
           )}
+          {onClose && <div className="foot">{back}</div>}
         </>
       )}
       {step === 'confirm' && best && (
@@ -235,15 +249,13 @@ function Settle({
             >
               Use this album
             </button>
-            <button onClick={() => setStep('choose')}>Cancel</button>
+            <button onClick={() => setStep('choose')}>Back</button>
           </div>
         </div>
       )}
       {step === 'editions' && (
         <div className="steps">
-          <p>
-            <strong>Which edition is yours?</strong>
-          </p>
+          <h4>Which edition is yours?</h4>
           <Releases
             releases={editions}
             chosen={current}
@@ -252,15 +264,15 @@ function Settle({
             busy={busy}
           />
           <ErrorNote error={decide.error} />
-          {back}
+          <div className="foot">{back}</div>
         </div>
       )}
       {step === 'find' && (
         <div className="steps">
-          <p>
-            <strong>Find the release</strong>
-          </p>
-          <Correct album={album}>{back}</Correct>
+          <h4>Find the release</h4>
+          <Correct album={album}>
+            <div className="foot">{back}</div>
+          </Correct>
         </div>
       )}
     </div>
@@ -289,7 +301,7 @@ function describe(match: Match) {
 
 /** Which release an album is, how that was decided, and the means to change it. */
 export function AlbumMatch({ album }: { album: { id: number; title: string; artist: string } }) {
-  const [fixing, setFixing] = useState(false)
+  const [fixing, setFixing] = useState<'choose' | 'editions' | 'find' | null>(null)
   const decide = useDecide(album.id)
   const client = useQueryClient()
   const query = useQuery({
@@ -319,6 +331,16 @@ export function AlbumMatch({ album }: { album: { id: number; title: string; arti
         Number(b.release_id === match.release_id) - Number(a.release_id === match.release_id),
     )
   const groupOnly = matched && !match.release_id && !!match.release_group_id
+  const rejected = match.state === 'rejected'
+  const unsettled = match.state === 'review' || match.state === 'unmatched'
+  const begin = rejected ? 'find' : groupOnly ? 'editions' : 'choose'
+  const opener = rejected
+    ? 'Find it another way'
+    : groupOnly
+      ? 'Choose an edition'
+      : matched
+        ? 'Change the match'
+        : 'Match it'
   return (
     <section className="musicbrainz">
       <h3>Release</h3>
@@ -334,28 +356,34 @@ export function AlbumMatch({ album }: { album: { id: number; title: string; arti
         </p>
       )}
       {match.note && <p className="notice">{match.note}</p>}
-      {match.state === 'rejected' && (
-        <button onClick={() => decide.mutate({ action: 'retry' })} disabled={decide.isPending}>
-          Match again from the files
-        </button>
-      )}
       <ErrorNote error={decide.error} />
-      <button onClick={() => setFixing(!fixing)} aria-expanded={fixing}>
-        {fixing
-          ? 'Close'
-          : match.state === 'rejected'
-            ? 'Find it another way'
-            : groupOnly
-              ? 'Choose an edition'
-              : 'Change the match'}
-      </button>
-      {fixing && (
-        <Settle
-          album={album}
-          editions={editions}
-          current={match.release_id}
-          group={groupOnly ? match.release_group_id : null}
-        />
+      {fixing || unsettled ? (
+        <div className="panel">
+          <Settle
+            album={album}
+            editions={editions}
+            current={match.release_id}
+            group={groupOnly ? match.release_group_id : null}
+            start={begin}
+            heading={
+              unsettled
+                ? 'Which release is it?'
+                : begin === 'choose'
+                  ? 'Change the match'
+                  : undefined
+            }
+            onClose={unsettled ? undefined : () => setFixing(null)}
+          />
+        </div>
+      ) : (
+        <div className="actions">
+          {match.state === 'rejected' && (
+            <button onClick={() => decide.mutate({ action: 'retry' })} disabled={decide.isPending}>
+              Match again from the files
+            </button>
+          )}
+          <button onClick={() => setFixing(begin)}>{opener}</button>
+        </div>
       )}
     </section>
   )
@@ -384,18 +412,27 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
           <>
             <p>Marked as not being on MusicBrainz.</p>
             <ErrorNote error={decide.error} />
-            <div className="actions">
-              <button onClick={() => setSearching(!searching)} aria-expanded={searching}>
-                {searching ? 'Close' : 'Find it another way'}
-              </button>
-              <button
-                onClick={() => decide.mutate({ action: 'retry' })}
-                disabled={decide.isPending}
-              >
-                Match again from the files
-              </button>
-            </div>
-            {searching && <Correct album={album} />}
+            {!searching && (
+              <div className="actions">
+                <button onClick={() => setSearching(true)}>Find it another way</button>
+                <button
+                  onClick={() => decide.mutate({ action: 'retry' })}
+                  disabled={decide.isPending}
+                >
+                  Match again from the files
+                </button>
+              </div>
+            )}
+            {searching && (
+              <div className="panel">
+                <h4>Find the release</h4>
+                <Correct album={album}>
+                  <button className="back" onClick={() => setSearching(false)}>
+                    Cancel
+                  </button>
+                </Correct>
+              </div>
+            )}
           </>
         ) : (
           <>

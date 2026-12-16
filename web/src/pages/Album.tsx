@@ -3,7 +3,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { Fragment, useLayoutEffect, useRef } from 'react'
 import { Sleeve } from '../AlbumGrid'
 import { AlbumView } from '../AlbumView'
-import { api, type Album, type ReleaseDetail } from '../api'
+import { api, type Album, type Match, type ReleaseDetail } from '../api'
 import { Loading, PageError, useTitle } from '../ui'
 import { CoverPicker } from '../covers'
 import { History, MediaPicker, StatusPanel, UpgradeSwitch, Upgrades } from '../status'
@@ -44,6 +44,33 @@ export function FittedTitle({ text }: { text: string }) {
   )
 }
 
+/** What is not yet known about the release, with the way to settle it. */
+function note(match?: Match) {
+  if (!match) return null
+  const text =
+    match.state === 'matched' && !match.release_id && match.release_group_id
+      ? ['Edition not known', 'Choose an edition']
+      : match.state === 'rejected'
+        ? ['Not on MusicBrainz', 'Match it']
+        : match.state === 'review' || match.state === 'unmatched'
+          ? ['Release not chosen', 'Choose']
+          : null
+  if (!text) return null
+  const show = () => {
+    const box = document.querySelector('.musicbrainz')
+    box?.closest('details')?.setAttribute('open', '')
+    box?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+  return (
+    <>
+      {text[0]}{' '}
+      <button className="link" onClick={show}>
+        {text[1]}
+      </button>
+    </>
+  )
+}
+
 export function AlbumDetail() {
   const { id } = useParams({ from: '/albums/$id' })
   const query = useQuery({ queryKey: ['album', id], queryFn: () => api<Album>(`/albums/${id}`) })
@@ -54,6 +81,11 @@ export function AlbumDetail() {
     queryKey: ['release', group],
     queryFn: () => api<ReleaseDetail>(`/releases/${group}`),
     enabled: !!group,
+  })
+  const match = useQuery({
+    queryKey: ['match', Number(id)],
+    queryFn: () => api<Match>(`/albums/${id}/match`),
+    enabled: !!query.data && !query.data.missing,
   })
   if (query.error) return <PageError error={query.error} />
   const album = query.data
@@ -96,6 +128,7 @@ export function AlbumDetail() {
       }
       noTracks="No files to list."
       unsettled={!group}
+      releaseNote={note(match.data)}
       settings={
         (!album.missing || history.length > 0) && (
           <>

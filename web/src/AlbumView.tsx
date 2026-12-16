@@ -29,6 +29,7 @@ export function AlbumView({
   albumArtist,
   settings,
   unsettled,
+  releaseNote,
 }: {
   coverId: number | null
   sleeve: ReactNode
@@ -44,6 +45,8 @@ export function AlbumView({
   settings?: ReactNode
   /** Something under Settings wants attention, so it starts open. */
   unsettled?: boolean
+  /** Said under the media, when the release is not settled. */
+  releaseNote?: ReactNode
 }) {
   const { release, year, type, media, tracks } = facts
   const date = release?.date ? releaseDate(release.date) : year ? String(year) : 'Date unknown'
@@ -73,6 +76,12 @@ export function AlbumView({
               <span className="side-name">Media</span>
               {media}
             </li>
+            {releaseNote && (
+              <li className="side-row">
+                <Glyph name="disc" />
+                <span className="side-name">{releaseNote}</span>
+              </li>
+            )}
           </ul>
           {actions}
           {release && (
