@@ -244,6 +244,11 @@ export type ArtistPageData = {
   prefs: Prefs
   overrides: Partial<Prefs>
   releases: Release[]
+  /** How many releases not in the collection are listed, newest first. */
+  limit: number
+  /** How many more there are. */
+  older: number
+  page_size: number
   buy: Buy[]
 }
 

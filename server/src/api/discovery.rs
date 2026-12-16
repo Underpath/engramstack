@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use axum::{
     Json,
-    extract::{Path, State},
+    extract::{Path, Query, State},
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -892,6 +892,11 @@ pub struct ArtistPage {
     prefs: Prefs,
     overrides: Overrides,
     releases: Vec<Release>,
+    /// How many releases not in the collection are listed, newest first.
+    limit: usize,
+    /// How many more there are, which this many more at a time can bring.
+    older: usize,
+    page_size: usize,
     /// Where to buy their music.
     buy: Vec<Buy>,
 }
@@ -917,20 +922,69 @@ async fn about(state: &AppState, user: &User, id: i64) -> ApiResult<About> {
     .ok_or(ApiError::NotFound)
 }
 
+/// How many of an artist's releases are listed at first, and each time more are asked for.
+const PAGE: usize = 50;
+/// The most that a search brings back.
+const MATCHES: usize = 300;
+
+#[derive(Deserialize)]
+pub struct View {
+    /// How many releases not in the collection to list, newest first.
+    limit: Option<usize>,
+    /// Look through all of the artist's releases by title instead.
+    #[serde(default)]
+    q: String,
+}
+
 pub async fn artist(
     user: User,
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    Query(view): Query<View>,
 ) -> ApiResult<Json<ArtistPage>> {
     let artist = about(&state, &user, id).await?;
     let person = person(&state, user.id).await?;
-    let mut list: Vec<Release> = releases(&state, user.id, &person, Some(id), None, "all")
+    let all = releases(&state, user.id, &person, Some(id), None, "all")
         .await?
         .into_iter()
-        .map(|(r, _)| r)
-        .filter(|r| r.wanted || r.wishlisted)
+        .map(|(r, _)| r);
+    let word = view.q.trim().to_string();
+    let mut list: Vec<Release> = if word.is_empty() {
+        all.filter(|r| r.wanted || r.wishlisted).collect()
+    } else {
+        let all: Vec<Release> = all.collect();
+        let ids: Vec<&str> = all.iter().map(|r| r.id.as_str()).collect();
+        let hits: HashSet<String> = sqlx::query_scalar(
+            "SELECT id FROM mb_release_groups WHERE id = ANY($1) AND loosely(title, $2)",
+        )
+        .bind(&ids)
+        .bind(&word)
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
         .collect();
+        all.into_iter().filter(|r| hits.contains(&r.id)).collect()
+    };
     newest_first(&mut list);
+    let limit = view.limit.unwrap_or(PAGE).clamp(PAGE, 5000);
+    let mut older = 0;
+    if word.is_empty() {
+        // Whatever somebody has done something with is listed, however old.
+        let mut plain = 0;
+        list.retain(|r| {
+            let shelf = r.album_id.is_none() && r.held.is_none();
+            if !shelf || r.wishlisted || r.status_id.is_some() {
+                return true;
+            }
+            plain += 1;
+            if plain > limit {
+                older += 1;
+            }
+            plain <= limit
+        });
+    } else {
+        list.truncate(MATCHES);
+    }
     want_covers(&state, &mut list).await?;
     let overrides = artist.settings.0.clone();
     let urls: Vec<String> = artist.links.0.iter().map(|l| l.url.clone()).collect();
@@ -941,6 +995,9 @@ pub async fn artist(
         overrides,
         artist,
         releases: list,
+        limit,
+        older,
+        page_size: PAGE,
     }))
 }
 

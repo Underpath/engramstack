@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { AlbumGrid, Sleeve, useAlbums } from '../AlbumGrid'
 import {
   api,
@@ -23,7 +23,7 @@ import { lands, SiteRow } from '../sites'
 import { FittedTitle } from './Album'
 import { CoverTrack } from '../tracking'
 import { Empty, ErrorNote, Loading, plural, PageError, useTitle } from '../ui'
-import { fold } from '../fold'
+import { loosely } from '../fold'
 
 export function Artists(): ReactNode {
   useTitle('Artists')
@@ -34,8 +34,7 @@ export function Artists(): ReactNode {
     refetchInterval: (q) => (q.state.data?.some((a) => a.pending) ? 4000 : false),
   })
   const [text, setText] = useState('')
-  const needle = fold(text.trim())
-  const shown = query.data?.filter((a) => fold(a.name).includes(needle)) ?? []
+  const shown = query.data?.filter((a) => loosely(a.name, text)) ?? []
   return (
     <>
       <header className="toolbar">
@@ -60,7 +59,7 @@ export function Artists(): ReactNode {
       <ErrorNote error={query.error} />
       {query.isPending && <Loading />}
       {query.data && shown.length === 0 && (
-        <Empty title={needle ? 'No artist by that name' : 'No artists yet'} />
+        <Empty title={text.trim() ? 'No artist by that name' : 'No artists yet'} />
       )}
       <ul className="shelf">
         {shown.map((a) => (
@@ -232,9 +231,23 @@ function RemoveArtist({ id }: { id: number }) {
 
 export function ArtistPage(): ReactNode {
   const { id } = useParams({ from: '/artists/$id' })
+  // How many releases to list, and what is being looked for among all of them.
+  const [limit, setLimit] = useState<number>()
+  const [find, setFind] = useState('')
+  const [word, setWord] = useState('')
+  useEffect(() => {
+    const timer = setTimeout(() => setWord(find.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [find])
   const page = useQuery({
-    queryKey: ['artist', id],
-    queryFn: () => api<ArtistPageData>(`/artists/${id}`),
+    queryKey: ['artist', id, limit ?? null, word],
+    queryFn: () => {
+      const params = new URLSearchParams()
+      if (limit) params.set('limit', String(limit))
+      if (word) params.set('q', word)
+      return api<ArtistPageData>(`/artists/${id}?${params}`)
+    },
+    placeholderData: keepPreviousData,
     refetchInterval: (q) => {
       const data = q.state.data
       // The discography is fetched in the background the first time.
@@ -249,6 +262,8 @@ export function ArtistPage(): ReactNode {
   if (!page.data) return <Loading />
   const { artist, releases } = page.data
   const missing = releases.filter((r) => r.album_id === null && !r.held)
+  const total = artist.release_count ?? 0
+  const searching = word !== ''
   const owned = albums.data?.pages[0]?.total ?? 0
   const status = (statusId: number | null) => statuses.data?.find((s) => s.id === statusId)?.name
   // MusicBrainz often lists several of a kind; one of each is enough here.
@@ -332,7 +347,48 @@ export function ArtistPage(): ReactNode {
       />
 
       <section className="coming">
-        <h2>Not in your collection</h2>
+        <div className="coming-head">
+          <h2>Not in your collection</h2>
+          {artist.mbid && artist.tracked && artist.fetched_at && (
+            <label className="find-release">
+              <Glyph name="search" />
+              <input
+                type="search"
+                value={find}
+                placeholder="Find a release"
+                aria-label={`Find a release among all ${total.toLocaleString()}`}
+                onChange={(e) => setFind(e.target.value)}
+              />
+              {find && (
+                <button className="clear" aria-label="Clear" onClick={() => setFind('')}>
+                  <Glyph name="close" />
+                </button>
+              )}
+            </label>
+          )}
+        </div>
+        {artist.mbid && artist.tracked && searching && (
+          <p className="release-line">
+            {missing.length} of {total.toLocaleString()} releases match “{word}”.
+          </p>
+        )}
+        {artist.mbid && artist.tracked && !searching && page.data.older > 0 && (
+          <p className="release-limit">
+            <Glyph name="info" />
+            <span>
+              Showing {page.data.limit === page.data.page_size ? 'the latest ' : ''}
+              {missing.length} of {total.toLocaleString()} releases
+              {page.data.limit === page.data.page_size ? '' : ', newest first'}.{' '}
+              <a
+                href={`https://musicbrainz.org/artist/${artist.mbid}`}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                See them all on MusicBrainz
+              </a>
+            </span>
+          </p>
+        )}
         {!artist.mbid ? (
           <p className="quiet">
             Releases are listed once this name is linked to an artist on MusicBrainz.
@@ -341,19 +397,25 @@ export function ArtistPage(): ReactNode {
           <p className="quiet">This artist is not followed.</p>
         ) : !artist.fetched_at ? (
           <p className="quiet">Waiting for MusicBrainz.</p>
-        ) : (artist.release_count ?? 0) > 1000 ? (
-          <p className="quiet">
-            MusicBrainz lists {artist.release_count?.toLocaleString()} releases for this artist,
-            which is too many to show.
-          </p>
         ) : missing.length === 0 ? (
-          <p className="quiet">Nothing, going by your release settings.</p>
+          <p className="quiet">
+            {searching
+              ? `None of this artist’s ${total.toLocaleString()} releases are called “${word}”. Releases in your collection are not searched here.`
+              : 'Nothing, going by your release settings.'}
+          </p>
         ) : (
           <ul className="shelf">
-            {missing.map((r) => (
-              <li key={r.id} className="held-card">
+            {missing.map((r, i) => (
+              <Fragment key={r.id}>
+                {!searching && i === page.data.page_size && (
+                  <li className="release-break">
+                    {r.date ? `Older, from ${r.date.slice(0, 4)} back` : 'Older'}
+                  </li>
+                )}
+              <li className="held-card">
                 <ReleaseCard
                   release={r}
+                  mark={word}
                   source={{ list: 'artist', artist: artist.id, name: artist.name, owned: false }}
                 >
                   <span className="card-sub">
@@ -368,7 +430,23 @@ export function ArtistPage(): ReactNode {
                 </ReleaseCard>
                 <CoverTrack release={r} />
               </li>
+              </Fragment>
             ))}
+            {!searching && page.data.older > 0 && (
+              <li>
+                <button
+                  className="older-tile"
+                  disabled={page.isPlaceholderData}
+                  onClick={() => setLimit(page.data.limit + page.data.page_size)}
+                >
+                  <b>{page.data.older.toLocaleString()} older</b>
+                  <span>releases not shown yet</span>
+                  <em>
+                    Show {Math.min(page.data.older, page.data.page_size)} more <Glyph name="open" />
+                  </em>
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </section>

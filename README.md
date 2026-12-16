@@ -77,7 +77,9 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
 - Add any other artist on the Artists page by searching MusicBrainz. Releases out after you add
   them count as new. Remove one there while none of your albums is by them.
 - Followed artists are checked again every three days.
-- Artists with more than 1,000 release groups (mostly classical composers) show no list.
+- An artist's page lists their newest 50 releases that are not in your collection, with a note
+  saying so. A box at the end shows 50 more at a time, and a box beside the heading finds any
+  release by title, however old. Anything you have wishlisted, owned or given a status stays listed.
 
 ## Buying, editions and covers
 
@@ -92,6 +94,10 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
   listened to unless you say otherwise.
 - Covers: yours first by default, or the Cover Art Archive's, or the largest. An album's page
   offers covers from other editions. Deezer, iTunes and Discogs are not searched.
+- Searching ignores case, accents and punctuation, and forgives a slip in a word of four letters
+  or more ("avtarium" finds Avatarium). Every word has to match. Track titles must be typed
+  exactly, apart from case, accents and punctuation, as there are too many of them to compare
+  loosely.
 
 ## Notifications
 

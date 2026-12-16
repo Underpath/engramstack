@@ -760,3 +760,28 @@ button.cover-track { display: grid; place-items: center; width: 40px; height: 40
 /* How something with no files is owned, on the corner of its cover. */
 .shelved { display: block; position: relative; }
 .media-badge { position: absolute; left: 6px; top: 6px; padding: 2px 8px; border: 1px solid var(--rule); border-radius: 6px; background: color-mix(in srgb, var(--solid) 90%, transparent); font-size: 0.75rem; font-weight: 650; color: var(--ink); }
+
+/* Said once, under the heading, when only an artist's newest releases are listed. */
+.release-limit { display: flex; align-items: center; gap: 10px; margin: 0 0 22px; color: var(--quiet); font-size: 0.9375rem; }
+.release-limit .glyph { color: var(--warn); }
+.release-limit a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--quiet); }
+.release-limit a:hover { text-decoration-color: var(--ink); }
+
+/* Finding a release among all of an artist's, and going back through the older ones. */
+.coming-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 10px; }
+.coming-head h2 { margin: 0; }
+.find-release { position: relative; width: min(100%, 300px); }
+.find-release > .glyph { position: absolute; left: 12px; top: 50%; translate: 0 -50%; color: var(--quiet); pointer-events: none; }
+.find-release input { width: 100%; min-height: 40px; padding-inline: 38px 40px; border-radius: 10px; }
+.find-release button.clear { position: absolute; right: 4px; top: 50%; translate: 0 -50%; display: grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; background: transparent; border-radius: 8px; color: var(--quiet); }
+.find-release button.clear:hover { color: var(--ink); background: var(--panel); }
+.release-line { margin: 0 0 22px; color: var(--quiet); font-size: 0.9375rem; }
+.shelf .release-break { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; margin-top: 8px; color: var(--quiet); font-size: 0.9375rem; font-weight: 600; }
+.shelf .release-break::after { content: ''; flex: 1; height: 1px; background: var(--rule); }
+button.older-tile { display: grid; align-content: center; justify-items: start; gap: 6px; aspect-ratio: 1; width: 100%; min-height: 0; padding: 16px; text-align: left; border: 1.5px dashed var(--quiet); border-radius: 6px; background: color-mix(in srgb, var(--panel) 70%, transparent); color: var(--ink); font-weight: 400; }
+button.older-tile:hover:not(:disabled) { border-color: var(--ink); background: var(--panel); }
+button.older-tile b { font-size: 1.5rem; line-height: 1.1; font-weight: 700; }
+button.older-tile span { color: var(--quiet); font-size: 0.875rem; line-height: 1.35; }
+button.older-tile em { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-style: normal; font-size: 0.9375rem; font-weight: 650; }
+button.older-tile em .glyph { width: 16px; height: 16px; }
+mark { background: color-mix(in srgb, var(--accent) 38%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }

@@ -30,8 +30,9 @@ const ARTIST: i32 = 25;
 const PORTRAIT: i32 = 22;
 const EDITIONS: i32 = 30;
 const REFRESH: i32 = 40;
-/// Composers can have thousands of release groups, which is not a list anyone can follow.
-const MAX_DISCOGRAPHY: i32 = 1000;
+/// Composers can have thousands of release groups. Beyond this many only the newest are kept; the
+/// page lists them a few at a time.
+const MAX_STORED: usize = 5000;
 /// How often a followed artist is looked at again.
 const REFRESH_DAYS: i32 = 3;
 /// Failures other than "busy" before a job is dropped.
@@ -820,14 +821,18 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
         count = page.release_group_count;
         let got = page.release_groups.len();
         groups.extend(page.release_groups);
-        if count > MAX_DISCOGRAPHY {
-            groups.clear();
-            break;
-        }
         if got == 0 || groups.len() as i32 >= count {
             break;
         }
     }
+
+    // MusicBrainz gives them in no order that helps, so the newest are picked out here.
+    groups.sort_by(|a, b| {
+        b.first_release_date
+            .cmp(&a.first_release_date)
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    groups.truncate(MAX_STORED);
 
     let mut tx = db.begin().await?;
     let span = artist.life_span.as_ref();
@@ -857,22 +862,25 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
     .bind(count)
     .execute(&mut *tx)
     .await?;
-    if count <= MAX_DISCOGRAPHY {
-        sqlx::query("DELETE FROM artist_release_groups WHERE artist_id = $1")
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        for group in &groups {
-            store::listed_group(&mut tx, group, &name).await?;
-            sqlx::query(
-                "INSERT INTO artist_release_groups (artist_id, release_group_id) \
-                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
-            )
-            .bind(id)
-            .bind(&group.id)
-            .execute(&mut *tx)
-            .await?;
-        }
+    // Anything somebody has done something with stays, however old it is.
+    sqlx::query(
+        "DELETE FROM artist_release_groups x WHERE x.artist_id = $1 AND NOT EXISTS ( \
+           SELECT 1 FROM release_group_state s WHERE s.release_group_id = x.release_group_id \
+             AND (s.wishlisted OR s.held IS NOT NULL OR s.status_id IS NOT NULL))",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    for group in &groups {
+        store::listed_group(&mut tx, group, &name).await?;
+        sqlx::query(
+            "INSERT INTO artist_release_groups (artist_id, release_group_id) \
+             VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(id)
+        .bind(&group.id)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     // A photo changes rarely, so it is looked for far less often than releases.

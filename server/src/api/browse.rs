@@ -228,9 +228,9 @@ pub async fn albums(
              WHERE aa.album_id = i.album_id AND aa.artist_id = $3) \
              OR (i.album_id IS NULL AND EXISTS (SELECT 1 FROM artist_release_groups x \
                WHERE x.release_group_id = i.known_as AND x.artist_id = $3))) \
-           AND ($4::text IS NULL OR unaccent(i.title) ILIKE unaccent($4) OR unaccent(i.artist) ILIKE unaccent($4) \
+           AND ($4::text IS NULL OR loosely(i.artist || ' ' || i.title, $4) \
              OR EXISTS (SELECT 1 FROM album_artists aa JOIN artists c ON c.id = aa.artist_id \
-               WHERE aa.album_id = i.album_id AND unaccent(c.name) ILIKE unaccent($4)) OR EXISTS ( \
+               WHERE aa.album_id = i.album_id AND loosely(c.name, $4)) OR EXISTS ( \
              SELECT 1 FROM files f WHERE f.album_id = i.album_id \
                AND (unaccent(f.composer) ILIKE unaccent($4) OR unaccent(f.title) ILIKE unaccent($4) OR unaccent(f.artist) ILIKE unaccent($4))) \
              OR EXISTS (SELECT 1 FROM mb_tracks t \

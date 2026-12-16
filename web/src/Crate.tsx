@@ -16,7 +16,7 @@ import {
   type ReleaseDetail,
   type Upgradable,
 } from './api'
-import { fold } from './fold'
+import { loosely } from './fold'
 import { Glyph } from './icons'
 import { collectionFilter } from './pages/Collection'
 import { upgradeOrders } from './pages/Upgrades'
@@ -74,9 +74,8 @@ async function load(source: Source): Promise<Item[]> {
     }
     case 'new': {
       const data = await api<NewReleases>('/releases/new')
-      const needle = fold(source.text.trim())
       return [...data.upcoming, ...data.releases]
-        .filter((r) => fold(`${r.title} ${r.artist}`).includes(needle))
+        .filter((r) => loosely(`${r.title} ${r.artist}`, source.text))
         .map(release)
     }
     case 'artist': {
@@ -88,9 +87,8 @@ async function load(source: Source): Promise<Item[]> {
     }
     case 'artists': {
       const list = await api<Artist[]>('/artists')
-      const needle = fold(source.text.trim())
       return list
-        .filter((a) => fold(a.name).includes(needle))
+        .filter((a) => loosely(a.name, source.text))
         .map((a) => ({
           to: '/artists/$id',
           id: String(a.id),

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Sleeve } from './AlbumGrid'
 import { api, type Held, type Release, type Status } from './api'
+import { foldedRange } from './fold'
 import type { Source } from './source'
 
 export const useStatuses = () =>
@@ -59,18 +60,30 @@ export const releaseKind = (r: Release) =>
 export function ReleaseCard({
   release,
   source,
+  mark,
   children,
 }: {
   release: Release
   /** The list it is shown in, for stepping through from its page. */
   source: Source
+  /** Words to pick out in the title, when it was found by them. */
+  mark?: string
   children: React.ReactNode
 }) {
+  const range = mark ? foldedRange(release.title, mark) : null
   return (
     <Link to="/releases/$id" params={{ id: release.id }} state={{ crate: source }} className="card">
       <Sleeve album={release} />
       <span className="card-title" title={release.title}>
-        {release.title}
+        {range ? (
+          <>
+            {release.title.slice(0, range[0])}
+            <mark>{release.title.slice(range[0], range[1])}</mark>
+            {release.title.slice(range[1])}
+          </>
+        ) : (
+          release.title
+        )}
       </span>
       {children}
     </Link>

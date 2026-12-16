@@ -86,7 +86,7 @@ pub async fn search(
               ORDER BY g.cover_id IS NULL, g.first_release_date DESC LIMIT 1)) \
              AS image_id \
          FROM artists ar \
-         WHERE unaccent(ar.name) ILIKE unaccent($2) \
+         WHERE loosely(ar.name, $2) \
            AND (EXISTS (SELECT 1 FROM user_artists u \
                   WHERE u.artist_id = ar.id AND u.user_id = $1 AND u.added) \
              OR EXISTS (SELECT 1 FROM album_artists aa JOIN albums a ON a.id = aa.album_id \
@@ -96,7 +96,7 @@ pub async fn search(
                   JOIN mb_release_groups g ON g.id = s.release_group_id \
                   WHERE x.artist_id = ar.id AND s.user_id = $1 AND s.held IS NOT NULL \
                     AND {NO_FILES})) \
-         ORDER BY NOT unaccent(ar.name) ILIKE unaccent($3), ar.sort_name, ar.id LIMIT 5"
+         ORDER BY match_rank(ar.name, $2), ar.sort_name, ar.id LIMIT 5"
     )))
     .bind(user.id)
     .bind(&anywhere)
@@ -112,8 +112,8 @@ pub async fn search(
            SELECT NULL, g.id, g.title, g.artist_credit, \
              nullif(left(g.first_release_date, 4), '')::integer, g.cover_id \
            FROM {by_hand}) i \
-         WHERE unaccent(i.title) ILIKE unaccent($2) \
-         ORDER BY NOT unaccent(i.title) ILIKE unaccent($3), lower(i.title), i.id, \
+         WHERE loosely(i.artist || ' ' || i.title, $2) \
+         ORDER BY match_rank(i.title, $2), lower(i.title), i.id, \
            i.release_group_id LIMIT 6"
     )))
     .bind(user.id)

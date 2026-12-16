@@ -6,7 +6,7 @@ import { ReleaseMenu } from '../ReleaseMenu'
 import { api, type NewReleases, type Release } from '../api'
 import { ReleaseCard, releaseDate, whileCoversPend } from '../releases'
 import { Empty, ErrorNote, Loading, useTitle } from '../ui'
-import { fold } from '../fold'
+import { loosely } from '../fold'
 import type { Source } from '../source'
 
 /** Whole days from today, where MusicBrainz knows the day. */
@@ -55,8 +55,7 @@ export function New() {
   })
   const data = query.data
   const [text, setText] = useState('')
-  const needle = fold(text.trim())
-  const matches = (r: Release) => fold(`${r.title} ${r.artist}`).includes(needle)
+  const matches = (r: Release) => loosely(`${r.title} ${r.artist}`, text)
   const releases = data?.releases.filter(matches) ?? []
   const upcoming = data?.upcoming.filter(matches) ?? []
   const source = { list: 'new', text } as const

@@ -1906,6 +1906,16 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // Search forgives accents, punctuation and a slip of the keys.
+    let hit =
+        async |q: &str| app.get(&format!("/api/search?q={q}"), &admin).await["albums"].clone();
+    assert_eq!(hit("%C3%93ld%20on%C3%A9").await[0]["title"], "Old One");
+    assert_eq!(hit("old-one").await[0]["title"], "Old One");
+    assert_eq!(hit("olde%20one").await[0]["title"], "Old One");
+    assert_eq!(hit("ownd").await[0]["title"], "Owned");
+    assert_eq!(hit("zzzz").await, json!([]));
+    assert_eq!(app.get("/api/albums?q=ownd", &admin).await["total"], 1);
+
     // The collection filters by year, status and type.
     let total =
         async |query: &str| app.get(&format!("/api/albums?{query}"), &admin).await["total"].clone();
@@ -2093,4 +2103,57 @@ async fn an_artist_can_be_added_by_name_and_removed() {
         let (status, _, _) = app.call("DELETE", &path, &admin, None).await;
         assert_eq!(status, StatusCode::OK);
     }
+}
+
+#[tokio::test]
+async fn an_artist_with_too_many_releases_lists_the_newest() {
+    let online = fake::Shared::default();
+    let artist = fake::id(850);
+    {
+        let mut o = online.lock().unwrap();
+        o.releases
+            .push(fake::release(1, 50, "Owned", "Duo", &["a"]));
+        let mut groups = vec![group(50, "Owned", "Album", "1999", &[])];
+        // Sixty-nine more, one a year, so seventy in all.
+        for n in 0..69u32 {
+            let date = (1930 + n).to_string();
+            groups.push(group(100 + n, &format!("Old {n}"), "Album", &date, &[]));
+        }
+        o.discographies.insert(artist, groups);
+    }
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    album_files(
+        &app.music().join("mine"),
+        "Owned",
+        "Duo",
+        &["a"],
+        &[(ItemKey::MusicBrainzReleaseId, &fake::id(1))],
+    );
+    app.library(&admin, "mine").await;
+    app.run_jobs().await;
+
+    let album = app.album_titled(&admin, "Owned").await;
+    let page = app
+        .get(&format!("/api/artists/{}", album["artist_id"]), &admin)
+        .await;
+    assert_eq!(page["artist"]["release_count"], 70);
+    assert_eq!(page["page_size"], 50);
+    // The owned one, and the newest fifty of the rest: 1998 back to 1949.
+    let listed = titles(&page["releases"]);
+    assert_eq!(listed.len(), 51, "{listed:?}");
+    assert!(listed.contains(&"Owned") && listed.contains(&"Old 68") && listed.contains(&"Old 19"));
+    assert!(!listed.contains(&"Old 18") && !listed.contains(&"Old 0"));
+    assert_eq!(page["older"], 19);
+
+    // More can be asked for, until there are no more.
+    let url = format!("/api/artists/{}", album["artist_id"]);
+    let more = app.get(&format!("{url}?limit=100"), &admin).await;
+    assert_eq!(more["releases"].as_array().unwrap().len(), 70);
+    assert_eq!(more["older"], 0);
+
+    // A search looks through every release, however old.
+    let found = app.get(&format!("{url}?q=old%2039"), &admin).await;
+    assert_eq!(titles(&found["releases"]), ["Old 39"]);
+    assert_eq!(found["older"], 0);
 }
