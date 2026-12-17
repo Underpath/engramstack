@@ -70,7 +70,7 @@ export function Tracking({
           </select>
         </label>
       )}
-      {release.album_id === null && !release.held && (
+      {release.album_id === null && !release.held && release.status_id !== listened && (
         <>
           {release.status_id === unlistened && (
             <p className="side-hint">On your New page until you’ve listened to it.</p>

@@ -1127,12 +1127,7 @@ async fn untagged_albums_are_searched_and_doubtful_ones_wait_for_a_person() {
     let found = app.match_of(&admin, &doubtful).await;
     assert_eq!(found["state"], "rejected");
     assert!(found["release_id"].is_null());
-    // An album marked as not on MusicBrainz leaves the review list but can still be found.
-    let skipped = app
-        .get("/api/matching/attention?rejected=true", &admin)
-        .await;
-    assert_eq!(skipped.as_array().unwrap().len(), 1);
-    assert_eq!(skipped[0]["id"], doubtful["id"]);
+    // An album left unmatched leaves the review list.
     let waiting = app.get("/api/matching/attention", &admin).await;
     assert_eq!(waiting.as_array().unwrap().len(), 1);
 

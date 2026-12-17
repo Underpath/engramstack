@@ -73,9 +73,6 @@ pub struct Unsettled {
 pub struct After {
     #[serde(default)]
     after: i64,
-    /// The albums marked as not being on MusicBrainz, rather than those waiting for a choice.
-    #[serde(default)]
-    rejected: bool,
 }
 
 pub async fn attention(
@@ -93,13 +90,12 @@ pub async fn attention(
                 m.note, m.candidates \
              FROM albums a JOIN album_matches m ON m.album_id = a.id \
                JOIN artists ar ON ar.id = a.album_artist_id \
-             WHERE {MINE} AND {ONE_COPY} AND (CASE WHEN $3 THEN m.state = 'rejected' \
-                  ELSE m.state IN ('review', 'unmatched') END) AND a.id > $2 \
+             WHERE {MINE} AND {ONE_COPY} AND m.state IN ('review', 'unmatched') \
+               AND a.id > $2 \
              ORDER BY a.id LIMIT 20"
         )))
         .bind(user.id)
         .bind(q.after)
-        .bind(q.rejected)
         .fetch_all(&state.db)
         .await?,
     ))

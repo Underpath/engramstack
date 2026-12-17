@@ -507,9 +507,7 @@ export function AlbumMatch({
   )
 }
 
-function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boolean }) {
-  const [searching, setSearching] = useState(false)
-  const decide = useDecide(album.id)
+function UnsettledAlbum({ album }: { album: Unsettled }) {
   return (
     <li className="box unsettled">
       <Sleeve album={album} size={250} />
@@ -526,51 +524,21 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
           {album.folder && ` in ${album.folder}`}
         </p>
         {album.note && <p className="notice">{album.note}</p>}
-        {rejected ? (
-          <>
-            <p>Marked as not being on MusicBrainz.</p>
-            <ErrorNote error={decide.error} />
-            {!searching && (
-              <div className="actions">
-                <button onClick={() => setSearching(true)}>Find it another way</button>
-                <button
-                  onClick={() => decide.mutate({ action: 'retry' })}
-                  disabled={decide.isPending}
-                >
-                  Match again from the files
-                </button>
-              </div>
-            )}
-            {searching && (
-              <div className="panel">
-                <h4>Find the album</h4>
-                <Correct album={album}>
-                  <button type="button" onClick={() => setSearching(false)}>
-                    Cancel
-                  </button>
-                </Correct>
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <p className="why">
-              {album.candidates.length > 0
-                ? 'It isn’t an exact match for any edition on MusicBrainz.'
-                : 'Nothing suitable was found.'}
-            </p>
-            <Settle
-              album={album}
-              have={album.tracks}
-              editions={album.candidates}
-              summary={
-                album.candidates.length > 0
-                  ? `Your ${plural(album.tracks, 'track')}${album.year ? `, ${album.year}` : ''}. The editions have ${editionRange(album.candidates)}.`
-                  : undefined
-              }
-            />
-          </>
-        )}
+        <p className="why">
+          {album.candidates.length > 0
+            ? 'It isn’t an exact match for any edition on MusicBrainz.'
+            : 'Nothing suitable was found.'}
+        </p>
+        <Settle
+          album={album}
+          have={album.tracks}
+          editions={album.candidates}
+          summary={
+            album.candidates.length > 0
+              ? `Your ${plural(album.tracks, 'track')}${album.year ? `, ${album.year}` : ''}. The editions have ${editionRange(album.candidates)}.`
+              : undefined
+          }
+        />
       </div>
     </li>
   )
@@ -579,7 +547,6 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
 export function Review() {
   useTitle('Review')
   const [pages, setPages] = useState([0])
-  const [skipped, setSkipped] = useState([0])
   const status = useMatching()
   const total = status.data ? status.data.review + status.data.unmatched : 0
   return (
@@ -596,23 +563,6 @@ export function Review() {
           more={(next) => setPages([...pages, next])}
         />
       ))}
-      {status.data && status.data.rejected > 0 && (
-        <section>
-          <h2 className="divider">Marked as not on MusicBrainz</h2>
-          <p className="quiet">
-            Search for the album again, or let the app have another go from the files.
-          </p>
-          {skipped.map((after, i) => (
-            <UnsettledPage
-              key={after}
-              rejected
-              after={after}
-              last={i === skipped.length - 1}
-              more={(next) => setSkipped([...skipped, next])}
-            />
-          ))}
-        </section>
-      )}
     </div>
   )
 }
@@ -621,29 +571,29 @@ function UnsettledPage({
   after,
   last,
   more,
-  rejected = false,
 }: {
   after: number
   last: boolean
   more: (after: number) => void
-  rejected?: boolean
 }) {
   const query = useQuery({
-    queryKey: ['unsettled', rejected, after],
-    queryFn: () => api<Unsettled[]>(`/matching/attention?after=${after}&rejected=${rejected}`),
+    queryKey: ['unsettled', after],
+    queryFn: () => api<Unsettled[]>(`/matching/attention?after=${after}`),
   })
   if (query.error) return <ErrorNote error={query.error} />
   if (!query.data) return <Loading />
-  if (query.data.length === 0 && after === 0) return rejected ? null : (
+  if (query.data.length === 0 && after === 0) {
+    return (
       <Empty title="Nothing to review">
         <p>Albums that MusicBrainz could not match with certainty show up here.</p>
       </Empty>
     )
+  }
   return (
     <>
       <ul className="unsettled-list">
         {query.data.map((a) => (
-          <UnsettledAlbum key={a.id} album={a} rejected={rejected} />
+          <UnsettledAlbum key={a.id} album={a} />
         ))}
       </ul>
       {last && query.data.length === 20 && (

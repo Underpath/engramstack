@@ -99,7 +99,10 @@ export function ReleaseMenu({ release }: { release: Release }) {
                 Mark as {twoWay && s.id !== listened ? 'not listened' : s.builtin ? s.name.toLowerCase() : s.name}
               </button>
             ))}
-            {isTracked(release) && release.album_id === null && !release.held && (
+            {isTracked(release) &&
+              release.status_id !== listened &&
+              release.album_id === null &&
+              !release.held && (
               <button
                 disabled={change.isPending}
                 onClick={() => {

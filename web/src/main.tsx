@@ -49,12 +49,11 @@ const client: QueryClient = new QueryClient({
 function ReviewLink() {
   const matching = useMatching()
   const waiting = matching.data ? matching.data.review + matching.data.unmatched : 0
-  // Albums marked as not on MusicBrainz stay reachable from here, though they are not counted.
-  if (waiting === 0 && !matching.data?.rejected) return null
+  if (waiting === 0) return null
   return (
     <Link to="/review">
       <Icon name="Review" />
-      Review {waiting > 0 && <span className="num">{waiting.toLocaleString()}</span>}
+      Review <span className="num">{waiting.toLocaleString()}</span>
     </Link>
   )
 }
