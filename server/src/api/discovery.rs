@@ -637,7 +637,7 @@ pub async fn set_state(
         .ok_or(ApiError::NotFound)?;
     if change.tracked == Some(false) && (release.album_id.is_some() || release.held.is_some()) {
         return Err(ApiError::BadRequest(
-            "Something in your collection is always tracked.".into(),
+            "Something in your collection cannot be removed from New.".into(),
         ));
     }
 

@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { api, type Held, type Release, type ReleaseDetail, type Upgrade } from './api'
+import { api, type Held, type Release, type ReleaseDetail } from './api'
 import { Glyph } from './icons'
 import { ListenedDialog } from './ListenedDialog'
-import { releaseDate, timestamp, useChange } from './releases'
+import { timestamp, useChange } from './releases'
 import { Tracking, useBuiltins } from './tracking'
-import { ErrorNote, plural } from './ui'
+import { ErrorNote } from './ui'
 
 /** Choices for a release with files in a library, and for one without. */
 const ownedToo = [
@@ -176,35 +176,5 @@ export function StatusPanel({ id }: { id: string }) {
         />
       )}
     </ul>
-  )
-}
-
-/** Editions with music that nothing in the collection has. */
-export function Upgrades({ upgrades }: { upgrades: Upgrade[] }) {
-  return (
-    <details className="upgrades">
-      <summary>{plural(upgrades.length, 'edition')} with more tracks</summary>
-      <ul className="releases">
-        {upgrades.map((u) => (
-          <li key={u.release_id}>
-            <details>
-              <summary>
-                {[u.title, u.disambiguation].filter(Boolean).join(', ')}
-                <small>
-                  {[u.date && releaseDate(u.date), u.country, u.format].filter(Boolean).join(', ')}
-                  {'. '}
-                  {plural(u.tracks.length, 'recording')} you do not have
-                </small>
-              </summary>
-              <ol className="extra-tracks">
-                {u.tracks.map((t, i) => (
-                  <li key={i}>{t}</li>
-                ))}
-              </ol>
-            </details>
-          </li>
-        ))}
-      </ul>
-    </details>
   )
 }

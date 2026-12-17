@@ -288,9 +288,7 @@ pub async fn decide(
                 return Err(off());
             }
             let id = release_id(&release).ok_or_else(|| {
-                ApiError::BadRequest(
-                    "Paste the address of a release page on musicbrainz.org, or its ID.".into(),
-                )
+                ApiError::BadRequest("Paste a release link from musicbrainz.org, or its ID.".into())
             })?;
             if group {
                 Decision::Group(id)

@@ -7,11 +7,6 @@ import { ErrorNote } from './ui'
 /** Albums in the collection always are. */
 export const isTracked = (r: Release) => r.status_id !== null || r.album_id !== null
 
-export const trackLabel = (r: Release) => {
-  const kind = r.primary_type
-  return `Track ${kind === 'EP' ? 'EP' : kind === 'Album' || kind === 'Single' ? kind.toLowerCase() : 'release'}`
-}
-
 export function useBuiltins() {
   const statuses = useStatuses()
   const id = (builtin: 'listened' | 'unlistened') =>
@@ -37,7 +32,7 @@ export function Tracking({
     return (
       <button className="side-row" disabled={busy} onClick={() => onStatus(unlistened!)}>
         <Glyph name="more" />
-        <span className="side-name">{trackLabel(release)}</span>
+        <span className="side-name">Add to New</span>
       </button>
     )
   }
@@ -82,7 +77,7 @@ export function Tracking({
           )}
           <button className="side-row" disabled={pending} onClick={onStop}>
             <Glyph name="stop" />
-            <span className="side-name">Stop tracking</span>
+            <span className="side-name">Remove from New</span>
           </button>
         </>
       )}
@@ -95,7 +90,7 @@ export function CoverTrack({ release }: { release: Release }) {
   const { unlistened } = useBuiltins()
   const change = useChange()
   if (unlistened === undefined || isTracked(release)) return null
-  const label = trackLabel(release)
+  const label = 'Add to New'
   return (
     <div className="on-cover">
       <button

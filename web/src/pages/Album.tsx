@@ -2,11 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
 import { Fragment, useLayoutEffect, useRef } from 'react'
 import { Sleeve } from '../AlbumGrid'
-import { AlbumView } from '../AlbumView'
+import { AlbumView, TrackMover } from '../AlbumView'
 import { api, type Album, type Match, type ReleaseDetail } from '../api'
-import { Loading, PageError, useTitle } from '../ui'
+import { Loading, PageError, plural, useTitle } from '../ui'
 import { CoverPicker } from '../covers'
-import { History, MediaPicker, StatusPanel, UpgradeSwitch, Upgrades } from '../status'
+import { History, MediaPicker, StatusPanel, UpgradeSwitch } from '../status'
 import { AlbumMatch } from './Match'
 
 /** Sets the title as large as fits the measure, like lettering on a sleeve. */
@@ -53,12 +53,12 @@ function note(match?: Match) {
       : match.state === 'rejected'
         ? ['Not on MusicBrainz', 'Match it']
         : match.state === 'review' || match.state === 'unmatched'
-          ? ['Release not chosen', 'Choose']
+          ? ['Not matched', 'Match it']
           : null
   if (!text) return null
   const show = () => {
     const box = document.querySelector('.musicbrainz')
-    box?.closest('details')?.setAttribute('open', '')
+    for (let d = box?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
     box?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
   return (
@@ -109,7 +109,6 @@ export function AlbumDetail() {
         </Fragment>
       ))}
       albumArtist={album.artist}
-      albumId={album.missing ? undefined : album.id}
       facts={{
         release,
         year: album.year,
@@ -135,15 +134,29 @@ export function AlbumDetail() {
           <>
             {!album.missing && release && (
               <div className="box-part">
-                <UpgradeSwitch release={release} />
-                {upgrades.length > 0 && <Upgrades upgrades={upgrades} />}
+                <details className="part">
+                  <summary>Upgrades</summary>
+                  <UpgradeSwitch release={release} />
+                  {release.suggest && upgrades.length > 0 && (
+                    <p>
+                      <Link className="more-editions" to="/upgrades" search={{ q: release.title }}>
+                        {plural(upgrades.length, 'edition')} with more tracks
+                      </Link>
+                    </p>
+                  )}
+                </details>
               </div>
             )}
             {!album.missing && (
               <>
                 <div className="box-part">
-                  <AlbumMatch key={album.id} album={album} />
+                  <AlbumMatch key={album.id} album={album} known={release} />
                 </div>
+                {album.tracks.length > 0 && (
+                  <div className="box-part">
+                    <TrackMover key={album.id} albumId={album.id} tracks={album.tracks} />
+                  </div>
+                )}
                 <div className="box-part">
                   <CoverPicker key={album.id} albumId={album.id} />
                 </div>

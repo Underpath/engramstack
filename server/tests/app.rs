@@ -2469,7 +2469,7 @@ async fn an_album_can_be_of_a_release_group_when_no_edition_is_the_same() {
 }
 
 #[tokio::test]
-async fn songs_not_on_the_release_are_extras_until_a_person_says_otherwise() {
+async fn songs_not_on_the_edition_are_extras_until_a_person_says_otherwise() {
     let online = fake::Shared::default();
     online
         .lock()
@@ -2515,6 +2515,25 @@ async fn songs_not_on_the_release_are_extras_until_a_person_says_otherwise() {
     let album = app.album_titled(&admin, "Owned").await;
     assert!(extras(&album).is_empty(), "{album}");
     assert_eq!(album["tracks"][2]["moved"], true);
+
+    // With the album known but not which edition, every song is a track.
+    let path = format!("/api/albums/{}/match", album["id"]);
+    let (status, _, _) = app
+        .call(
+            "POST",
+            &path,
+            &admin,
+            Some(json!({"action": "group", "release": owned})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let path = format!("/api/albums/{}/files/{song}/extra", album["id"]);
+    app.call("POST", &path, &admin, Some(json!({"extra": true})))
+        .await;
+    app.call("POST", &path, &admin, Some(json!({"extra": false})))
+        .await;
+    let album = app.album_titled(&admin, "Owned").await;
+    assert!(extras(&album).is_empty(), "{album}");
 
     // With the release no longer known, every song is a track.
     let first = album["tracks"][0]["id"].clone();

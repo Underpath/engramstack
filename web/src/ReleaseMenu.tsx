@@ -3,7 +3,7 @@ import { type Release } from './api'
 import { ListenedDialog } from './ListenedDialog'
 import { useChange } from './releases'
 import { lands, SiteRow } from './sites'
-import { isTracked, trackLabel, useBuiltins } from './tracking'
+import { isTracked, useBuiltins } from './tracking'
 import { ErrorNote, useDismiss } from './ui'
 
 /** Everything that can be done with a release from its card, behind one button. */
@@ -81,7 +81,7 @@ export function ReleaseMenu({ release }: { release: Release }) {
                   change.mutate({ id: release.id, status_id: unlistened })
                 }}
               >
-                {trackLabel(release)}
+                Add to New
               </button>
             )}
             {isTracked(release) && offered?.map((s) => (
@@ -107,7 +107,7 @@ export function ReleaseMenu({ release }: { release: Release }) {
                   change.mutate({ id: release.id, tracked: false })
                 }}
               >
-                Stop tracking
+                Remove from New
               </button>
             )}
           </div>

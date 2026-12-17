@@ -5,11 +5,12 @@ import { api, type Upgradable } from '../api'
 import { Glyph } from '../icons'
 import { useChange } from '../releases'
 import { StoreLink, under } from '../sites'
+import { loosely } from '../fold'
 import { SortPill } from '../SortPill'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 import { Removed, useRemoved } from '../undo'
 
-export type UpgradesSearch = { sort?: string }
+export type UpgradesSearch = { sort?: string; q?: string }
 
 const sorts = [
   ['gain', 'Most new tracks'],
@@ -36,22 +37,38 @@ export function UpgradesPage() {
   const search: UpgradesSearch = useSearch({ from: '/upgrades' })
   const navigate = useNavigate({ from: '/upgrades' })
   const sort = search.sort ?? 'gain'
+  const text = search.q ?? ''
+  const filter = (q: string) =>
+    void navigate({ search: { sort: search.sort, q: q || undefined }, replace: true })
   const query = useQuery({
     queryKey: ['upgradable'],
     queryFn: () => api<Upgradable[]>('/releases/upgrades'),
   })
   const { list, gone, heightOf, remember } = useRemoved(query.data)
   list?.sort(upgradeOrders[sort] ?? upgradeOrders.gain)
+  const shown = list?.filter((u) => loosely(`${u.title} ${u.artist}`, text))
+  const total = query.data?.length ?? 0
   return (
     <>
       <header className="toolbar">
         <h1>Upgrades</h1>
-        {query.data && <p className="quiet">{plural(query.data.length, 'album')}</p>}
+        {query.data && (
+          <p className="quiet" role="status">
+            {text ? `${shown?.length ?? 0} of ${plural(total, 'album')}` : plural(total, 'album')}
+          </p>
+        )}
         <div className="tools">
+          <input
+            type="search"
+            value={text}
+            onChange={(e) => filter(e.target.value)}
+            placeholder="Filter by album or artist"
+            aria-label="Filter by album or artist"
+          />
           <SortPill
             options={sorts}
             value={sort}
-            onChange={(sort) => void navigate({ search: { sort }, replace: true })}
+            onChange={(sort) => void navigate({ search: { sort, q: search.q }, replace: true })}
           />
         </div>
       </header>
@@ -59,11 +76,18 @@ export function UpgradesPage() {
       {query.isPending && <Loading />}
       {list?.length === 0 && (
         <Empty title="Nothing to suggest">
-          <p>Albums with a fuller official edition, one holding more music than yours, appear here.</p>
+          <p>Albums with an official edition that has more tracks than yours appear here.</p>
+        </Empty>
+      )}
+      {text && total > 0 && shown?.length === 0 && (
+        <Empty title={`No album or artist matches “${text}”`}>
+          <p>
+            <button onClick={() => filter('')}>Clear filter</button>
+          </p>
         </Empty>
       )}
       <ul className="wishes unfolding">
-        {list?.map((item) =>
+        {shown?.map((item) =>
           gone(item) ? (
             <Removed
               key={item.id}
@@ -86,7 +110,7 @@ export function UpgradesPage() {
   )
 }
 
-/** An album with a fuller edition: what the biggest one adds, and where to get it. */
+/** An album with an edition that has more tracks: what the biggest one adds, and where to get it. */
 function Upgrade({
   item,
   sort,

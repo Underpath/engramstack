@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { api, type Release, type Track } from './api'
 import { Artwork } from './Backdrop'
 import { Glyph } from './icons'
@@ -31,7 +31,6 @@ export function AlbumView({
   settings,
   unsettled,
   releaseNote,
-  albumId,
 }: {
   coverId: number | null
   sleeve: ReactNode
@@ -49,25 +48,10 @@ export function AlbumView({
   unsettled?: boolean
   /** Said under the media, when the release is not settled. */
   releaseNote?: ReactNode
-  /** The album in the collection, whose songs can be moved to and from its extras. */
-  albumId?: number
 }) {
   const { release, year, type, media, tracks: files } = facts
   const tracks = files.filter((t) => !t.extra)
   const extras = files.filter((t) => t.extra)
-  const [sorting, setSorting] = useState(false)
-  const client = useQueryClient()
-  const move = useMutation({
-    mutationFn: (t: Track) =>
-      api(`/albums/${albumId}/files/${t.id}/extra`, 'POST', { extra: !t.extra }),
-    onSuccess: () =>
-      Promise.all(
-        ['album', 'release', 'releases', 'upgrades', 'match'].map((key) =>
-          client.invalidateQueries({ queryKey: [key] }),
-        ),
-      ),
-  })
-  const mover = sorting && albumId ? (t: Track) => move.mutate(t) : undefined
   const date = release?.date ? releaseDate(release.date) : year ? String(year) : 'Date unknown'
   return (
     <article className="album">
@@ -130,17 +114,9 @@ export function AlbumView({
         </header>
         {notice}
         <section className="box album-tracks" aria-labelledby="tracks-title">
-          <div className="tracks-head">
-            <h2 id="tracks-title">Tracks</h2>
-            {albumId && files.length > 0 && (
-              <button onClick={() => setSorting(!sorting)} aria-pressed={sorting}>
-                {sorting ? 'Done' : 'Move songs'}
-              </button>
-            )}
-          </div>
-          <ErrorNote error={move.error} />
+          <h2 id="tracks-title">Tracks</h2>
           {tracks.length > 0 ? (
-            <TrackList tracks={tracks} albumArtist={albumArtist} onMove={mover} />
+            <TrackList tracks={tracks} albumArtist={albumArtist} />
           ) : (
             <p className="quiet">{noTracks}</p>
           )}
@@ -149,7 +125,7 @@ export function AlbumView({
           <section className="box album-tracks" aria-labelledby="extras-title">
             <h2 id="extras-title">Extras</h2>
             <p className="quiet extras-about">
-              Files you have that aren’t part of this release. They aren’t counted as tracks.
+              Extras aren’t on the official track list, such as additional tracks and videos.
             </p>
             <div className="tracks">
               <ol>
@@ -159,7 +135,6 @@ export function AlbumView({
                     track={t}
                     lead={<FileKind video={t.video} />}
                     albumArtist={albumArtist}
-                    onMove={mover}
                   />
                 ))}
               </ol>
@@ -193,15 +168,13 @@ function Row({
   track: t,
   lead,
   albumArtist,
-  onMove,
 }: {
   track: Track
   lead: ReactNode
   albumArtist: string
-  onMove?: (t: Track) => void
 }) {
   return (
-    <li className={onMove ? 'moving' : undefined}>
+    <li>
       <span className="num quiet">{lead}</span>
       <span className="track-title">
         {t.title ?? 'Untitled'}
@@ -215,24 +188,11 @@ function Row({
         </small>
       )}
       <span className="num quiet track-time">{duration(t.duration_ms)}</span>
-      {onMove && (
-        <button className="mover" onClick={() => onMove(t)}>
-          {t.extra ? 'Move to Tracks' : 'Move to Extras'}
-        </button>
-      )}
     </li>
   )
 }
 
-function TrackList({
-  tracks,
-  albumArtist,
-  onMove,
-}: {
-  tracks: Track[]
-  albumArtist: string
-  onMove?: (t: Track) => void
-}) {
+function TrackList({ tracks, albumArtist }: { tracks: Track[]; albumArtist: string }) {
   const discs = new Map<number, Track[]>()
   for (const t of tracks) {
     const n = t.disc_no ?? 1
@@ -245,10 +205,70 @@ function TrackList({
       {several && <h3>Disc {disc}</h3>}
       <ol>
         {list.map((t, i) => (
-          <Row key={t.id ?? i} track={t} lead={t.track_no ?? ''} albumArtist={albumArtist} onMove={onMove} />
+          <Row key={t.id ?? i} track={t} lead={t.track_no ?? ''} albumArtist={albumArtist} />
         ))}
       </ol>
     </div>
   ))
   return <div className={several ? 'discs' : 'one-disc'}>{lists}</div>
+}
+
+/** Moves an album's files between its tracks and its extras. */
+export function TrackMover({ albumId, tracks }: { albumId: number; tracks: Track[] }) {
+  const client = useQueryClient()
+  const move = useMutation({
+    mutationFn: (t: Track) =>
+      api(`/albums/${albumId}/files/${t.id}/extra`, 'POST', { extra: !t.extra }),
+    onSuccess: () =>
+      Promise.all(
+        ['album', 'release', 'releases', 'upgradable', 'match'].map((key) =>
+          client.invalidateQueries({ queryKey: [key] }),
+        ),
+      ),
+  })
+  // The title stays in view over a long list, and needs a backdrop only while it does.
+  const fold = useRef<HTMLDetailsElement>(null)
+  const [stuck, setStuck] = useState(false)
+  useEffect(() => {
+    const check = () => {
+      const el = fold.current
+      setStuck(!!el?.open && el.getBoundingClientRect().top < 0)
+    }
+    window.addEventListener('scroll', check, { passive: true })
+    return () => window.removeEventListener('scroll', check)
+  }, [])
+
+  const group = (name: string, list: Track[], empty: string) => (
+    <>
+      <h4>
+        {name} <span className="quiet num">{list.length}</span>
+      </h4>
+      {list.length === 0 ? (
+        <p className="quiet none">{empty}</p>
+      ) : (
+        <ul>
+          {list.map((t) => (
+            <li key={t.id}>
+              <span className="name">
+                {t.title ?? 'Untitled'}
+                {t.moved && <small>Moved by you</small>}
+              </span>
+              <span className="num quiet">{duration(t.duration_ms)}</span>
+              <button disabled={move.isPending} onClick={() => move.mutate(t)}>
+                {t.extra ? 'Move to Tracks' : 'Move to Extras'}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+  return (
+    <details className="mover" ref={fold}>
+      <summary className={stuck ? 'stuck' : undefined}>Tracks and extras</summary>
+      <ErrorNote error={move.error} />
+      {group('Tracks', tracks.filter((t) => !t.extra), 'No tracks.')}
+      {group('Extras', tracks.filter((t) => t.extra), 'None yet.')}
+    </details>
+  )
 }

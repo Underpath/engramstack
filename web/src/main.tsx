@@ -159,6 +159,7 @@ const upgrades = createRoute({
   component: UpgradesPage,
   validateSearch: (s: Record<string, unknown>): UpgradesSearch => ({
     sort: typeof s.sort === 'string' ? s.sort : undefined,
+    q: typeof s.q === 'string' ? s.q : undefined,
   }),
 })
 

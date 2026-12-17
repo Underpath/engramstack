@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Sleeve } from '../AlbumGrid'
-import { api, type Candidate, type Match, type Track, type Unsettled } from '../api'
+import { api, type Candidate, type Match, type Release, type Track, type Unsettled } from '../api'
 import { useMatching } from '../queries'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 
@@ -128,10 +128,10 @@ function Correct({
         }}
       >
         <label>
-          Or paste a release address from musicbrainz.org
+          Or paste a release link from musicbrainz.org
           <input name="release" required />
         </label>
-        <button className="primary">Use this release</button>
+        <button className="primary">Use this edition</button>
       </form>
       <ErrorNote error={decide.error} />
       {children}
@@ -212,7 +212,7 @@ function Settle({
                     It’s one of the editions
                     {current && <span className="badge">Current</span>}
                   </strong>
-                  <span className="d">Choose the edition that matches your release.</span>
+                  <span className="d">Choose the edition that matches your files.</span>
                   <Chevron />
                 </button>
               </li>
@@ -281,7 +281,7 @@ function Settle({
       )}
       {step === 'find' && (
         <div className="steps">
-          <h4>Find the release</h4>
+          <h4>Find the album</h4>
           <Correct album={album}>
             <div className="foot">{back}</div>
           </Correct>
@@ -306,7 +306,7 @@ const editionRange = (editions: Candidate[]) => {
 /** Why there is no release to show. */
 function describe(match: Match) {
   if (match.state === 'rejected') return 'Marked as not being on MusicBrainz.'
-  if (match.state === 'review') return 'Not sure which release this is. Choose one below.'
+  if (match.state === 'review') return 'Not sure which album this is. Choose one below.'
   if (match.state === 'unmatched') return 'Nothing suitable was found.'
   return match.enabled ? 'Waiting to be matched.' : 'Matching is off.'
 }
@@ -314,8 +314,11 @@ function describe(match: Match) {
 /** Which release an album is, how that was decided, and the means to change it. */
 export function AlbumMatch({
   album,
+  known,
 }: {
-  album: { id: number; title: string; artist: string; tracks: Track[] }
+  album: { id: number; title: string; artist: string; cover_id: number | null; tracks: Track[] }
+  /** What MusicBrainz knows of the album it is matched to. */
+  known?: Release
 }) {
   const [fixing, setFixing] = useState<'choose' | 'editions' | 'find' | null>(null)
   const decide = useDecide(album.id)
@@ -335,6 +338,13 @@ export function AlbumMatch({
     }
     previous.current = state
   }, [state, album.id, client])
+
+  // Opens by itself while there is something to settle.
+  const fold = useRef<HTMLDetailsElement>(null)
+  const waiting = state === 'review' || state === 'unmatched'
+  useEffect(() => {
+    if (waiting && fold.current) fold.current.open = true
+  }, [waiting])
 
   const match = query.data
   if (!match) return <ErrorNote error={query.error} />
@@ -358,18 +368,32 @@ export function AlbumMatch({
         ? 'Change the match'
         : 'Match it'
   return (
-    <section className="musicbrainz">
-      <h3>Release</h3>
+    <details className="part musicbrainz" ref={fold}>
+      <summary>MusicBrainz</summary>
       {matched ? (
         <span className="badge">{matchedHow[match.source ?? 'search']}</span>
       ) : (
         <p>{describe(match)}</p>
       )}
       {groupOnly && (
-        <p>
-          Edition not known. This is the album {match.group_title}. Upgrades compare your files with
-          every edition.
-        </p>
+        <>
+          <div className="record">
+            <Sleeve
+              album={{
+                title: match.group_title ?? album.title,
+                cover_id: known?.cover_id ?? album.cover_id,
+              }}
+              size={250}
+            />
+            <div>
+              <strong>{match.group_title}</strong>
+              <span className="quiet">
+                {[known?.artist || album.artist, known?.date?.slice(0, 4)].filter(Boolean).join(', ')}
+              </span>
+            </div>
+          </div>
+          <p>Edition not known. Upgrades compare your files with every edition.</p>
+        </>
       )}
       {match.note && <p className="notice">{match.note}</p>}
       <ErrorNote error={decide.error} />
@@ -384,7 +408,7 @@ export function AlbumMatch({
             have={album.tracks.filter((t) => !t.video).length}
             heading={
               unsettled
-                ? 'Which release is it?'
+                ? 'Which album is it?'
                 : begin === 'choose'
                   ? 'Change the match'
                   : undefined
@@ -402,7 +426,7 @@ export function AlbumMatch({
           <button onClick={() => setFixing(begin)}>{opener}</button>
         </div>
       )}
-    </section>
+    </details>
   )
 }
 
@@ -442,7 +466,7 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
             )}
             {searching && (
               <div className="panel">
-                <h4>Find the release</h4>
+                <h4>Find the album</h4>
                 <Correct album={album}>
                   <button className="back" onClick={() => setSearching(false)}>
                     Cancel
@@ -499,7 +523,7 @@ export function Review() {
         <section>
           <h2 className="divider">Marked as not on MusicBrainz</h2>
           <p className="quiet">
-            Search for the release again, or let the app have another go from the files.
+            Search for the album again, or let the app have another go from the files.
           </p>
           {skipped.map((after, i) => (
             <UnsettledPage

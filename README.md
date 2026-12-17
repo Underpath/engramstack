@@ -5,8 +5,10 @@ changes it. It does not download or play audio.
 
 Working now: accounts, libraries, scanning, cover art, the collection and artist pages,
 MusicBrainz matching, Subsonic servers as a source, followed artists, listening status,
-wishlist, new releases, notifications, store links, fuller-edition suggestions, vinyl and CD,
+wishlist, new releases, notifications, store links, upgrade suggestions, vinyl and CD,
 cover choice.
+
+The words it uses, and what MusicBrainz calls them, are in the [glossary](GLOSSARY.md).
 
 ## Install
 
@@ -71,8 +73,8 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
 - Every album artist in your collection is followed, except "Various Artists". Their
   discographies come from MusicBrainz, so only matched artists have one.
 - "New" means released after you started following. Albums you own start as listened.
-- "Track" on any other release keeps it on your New page until you have listened to it. "Stop
-  tracking" takes it off again, and a followed artist does not bring it back.
+- "Add to New" on any other release keeps it on your New page until you have listened to it.
+  "Remove from New" takes it off again, and a followed artist does not bring it back.
 - Settings apply to all your artists; each artist page can override them.
 - Add any other artist on the Artists page by searching MusicBrainz. Releases out after you add
   them count as new. Remove one there while none of your albums is by them.
@@ -85,16 +87,17 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
   again if the count fell, if fewer turned up than were added, or after a month.
   Artists who have released nothing in the last five years are checked every two weeks instead.
 
-## Buying, editions and covers
+## Buying, upgrades and covers
 
-- Releases link to Bandcamp and Qobuz: the release's own page if MusicBrainz knows it,
+- Releases link to Bandcamp and Qobuz: the album's own page if MusicBrainz knows it,
   else the artist's, else a search. The Qobuz search address could not be tried from the build
   machine.
-- A fuller edition is an official one with recordings none of yours has, under names you do not
+- An upgrade is an official edition with recordings none of yours has, under names you do not
   already have that often, so clean edits do not count. Each album has a switch
-  for this check, and it can also be set per artist or altogether.
+  for this check, and it can also be set per artist or altogether. The Upgrades page can be
+  filtered by album or artist.
 - Albums in your libraries are digital. Vinyl, CD and cassette can be recorded as well, or
-  instead for a release you have no files of. Either way it is in your collection, and counts as
+  instead for an album you have no files of. Either way it is in your collection, and counts as
   listened to unless you say otherwise.
 - Covers: yours first by default, or the Cover Art Archive's, or the largest. An album's page
   offers covers from other editions. Deezer, iTunes and Discogs are not searched.
@@ -115,6 +118,14 @@ address that accepts JSON.
 - The server posts to whatever address a signed-in person enters, including addresses on your
   network (that is how a local ntfy works). Only give accounts to people you trust with that.
 
+## Tracks and extras
+
+- Untagged, unnumbered videos beside an album are kept as its extras. Nothing plays them.
+- When the edition is known and all its tracks are there, the other songs become extras. With
+  no edition picked, every song is a track.
+- "Tracks and extras" in an album's settings moves a file either way, and it stays there after
+  rescans.
+
 ## Matching
 
 Albums are matched against MusicBrainz, which needs no account or key but asks every app to
@@ -126,7 +137,7 @@ musicbrainz.org, coverartarchive.org, archive.org, theaudiodb.com and r2.theaudi
   request. Their track credits follow afterwards, one album at a time.
 - Others are searched for by title and artist, and accepted only if the title, artist, track
   count and track names all agree. The rest appear under Review.
-- On an album page you can pick another edition, search, paste a release address, or say it
+- On an album page you can pick another edition, search, paste a release link from musicbrainz.org, or say it
   is not on MusicBrainz. Your choice is kept through rescans.
 - Matching runs in the background at about one request a second. Tagged albums are matched in
   minutes; the artists' releases, credits and other editions of a few thousand albums take a few
@@ -142,7 +153,7 @@ musicbrainz.org, coverartarchive.org, archive.org, theaudiodb.com and r2.theaudi
 - An album that is in two of your libraries shows twice.
 - A match you chose for an album without MusicBrainz tags is lost if you rename its folder or
   change its title or album artist tags.
-- At most 100 editions of a release are listed.
+- At most 100 editions of an album are listed.
 - No way yet to reset a forgotten password from outside the app.
 
 ## Backup

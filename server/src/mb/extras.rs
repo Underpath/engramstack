@@ -1,6 +1,6 @@
-//! Which of an album's songs are not on the release it is matched to.
+//! Which of an album's songs are not on the edition it is matched to.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use sqlx::{FromRow, PgPool};
 
@@ -59,8 +59,8 @@ fn paired(files: &[Song], tracks: &[Song]) -> Option<HashSet<i64>> {
         .then(|| used.into_iter().map(|f| files[f].id).collect())
 }
 
-/// Sorts an album's songs into tracks and extras. Songs stay tracks unless every track of the
-/// release, or of one of its editions when which one is not known, is among them.
+/// Sorts an album's songs into tracks and extras. Songs stay tracks unless the edition is known
+/// and every one of its tracks is among them.
 pub async fn sort(db: &PgPool, album_id: i64) -> Result<(), sqlx::Error> {
     let files: Vec<Song> = sqlx::query_as(
         "SELECT id, '' AS release_id, coalesce(title, '') AS title, duration_ms, \
@@ -73,42 +73,21 @@ pub async fn sort(db: &PgPool, album_id: i64) -> Result<(), sqlx::Error> {
     let tracks: Vec<Song> = sqlx::query_as(
         "SELECT 0::bigint AS id, t.release_id, t.title, t.length_ms::bigint AS duration_ms, \
                 t.recording_id \
-         FROM album_matches m JOIN mb_releases r ON r.release_group_id = m.release_group_id \
-           JOIN mb_tracks t ON t.release_id = r.id \
+         FROM album_matches m JOIN mb_tracks t ON t.release_id = m.release_id \
          WHERE m.album_id = $1 AND m.state = 'matched' \
-           AND (m.release_id IS NULL OR r.id = m.release_id) \
-         ORDER BY t.release_id, t.medium, t.position",
+         ORDER BY t.medium, t.position",
     )
     .bind(album_id)
     .fetch_all(db)
     .await?;
-    let mut editions = BTreeMap::<String, Vec<Song>>::new();
-    for track in tracks {
-        editions
-            .entry(track.release_id.clone())
-            .or_default()
-            .push(track);
-    }
-    let whole: Vec<HashSet<i64>> = editions
-        .values()
-        .filter_map(|tracks| paired(&files, tracks))
-        .collect();
-    // With several editions, a song on any of them is a track, whole or not.
-    let on_a_release = |file: &Song| {
-        if editions.len() == 1 {
-            whole.iter().any(|found| found.contains(&file.id))
-        } else {
-            editions
-                .values()
-                .flatten()
-                .any(|track| likeness(file, track).is_some())
-        }
+    let extras: Vec<i64> = match paired(&files, &tracks) {
+        Some(found) => files
+            .iter()
+            .filter(|file| !found.contains(&file.id))
+            .map(|file| file.id)
+            .collect(),
+        None => Vec::new(),
     };
-    let extras: Vec<i64> = files
-        .iter()
-        .filter(|file| !whole.is_empty() && !on_a_release(file))
-        .map(|file| file.id)
-        .collect();
     sqlx::query("UPDATE files SET extra = (id = ANY($2)) WHERE album_id = $1 AND NOT video")
         .bind(album_id)
         .bind(&extras)
