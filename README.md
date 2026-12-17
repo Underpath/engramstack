@@ -180,7 +180,8 @@ docker run --rm --network es-test -v "$PWD/server":/app -w /app \
   -e TEST_DATABASE_URL=postgres://postgres:test@es-test-db/postgres rust:1.100-alpine cargo test
 ```
 
-Every push bumps the version, in `server/Cargo.toml` and `Cargo.lock`, and in
+Every push to master publishes the image as `latest` and under its version, taken from
+`server/Cargo.toml`. Every push bumps the version, in `server/Cargo.toml` and `Cargo.lock`, and in
 `web/package.json` and `package-lock.json`: the minor number for something new, the patch number
 for a fix. Settings → About shows it.
 

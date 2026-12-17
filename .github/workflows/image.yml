@@ -1,11 +1,11 @@
 # Builds the container image for x86 and ARM, each on its own kind of machine, and publishes
-# them to GitHub's registry under one name: "latest" for master, and the version for a v* tag.
+# them to GitHub's registry under one name. Every push to master is published as "latest" and
+# under the version in server/Cargo.toml, as 1.2.3 and as 1.2.
 name: image
 
 on:
   push:
     branches: [master]
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,7 @@ jobs:
       - uses: actions/checkout@v7
       # Registry names are lower case; the repository's owner need not be.
       - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - run: echo "VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -1)" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -36,6 +37,7 @@ jobs:
         id: meta
         with:
           images: ${{ env.IMAGE }}
+          labels: org.opencontainers.image.version=${{ env.VERSION }}
       - uses: docker/build-push-action@v7
         id: build
         with:
@@ -59,7 +61,16 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: server/Cargo.toml
+          sparse-checkout-cone-mode: false
       - run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' server/Cargo.toml | head -1)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in server/Cargo.toml"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "MINOR=${version%.*}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
         with:
           path: digests
@@ -76,9 +87,9 @@ jobs:
         with:
           images: ${{ env.IMAGE }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest
+            type=raw,value=${{ env.VERSION }}
+            type=raw,value=${{ env.MINOR }}
       - name: Join the two builds under each tag
         working-directory: digests
         run: |
