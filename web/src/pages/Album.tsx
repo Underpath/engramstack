@@ -1,13 +1,52 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
-import { Fragment, useLayoutEffect, useRef } from 'react'
+import { Link, useParams, useRouterState } from '@tanstack/react-router'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Sleeve } from '../AlbumGrid'
 import { AlbumView, TrackMover } from '../AlbumView'
-import { api, type Album, type Match, type ReleaseDetail } from '../api'
+import { api, type Album, type Match, type ReleaseDetail, type Upgrade } from '../api'
 import { Loading, PageError, plural, useTitle } from '../ui'
 import { CoverPicker } from '../covers'
 import { History, MediaPicker, StatusPanel, UpgradeSwitch } from '../status'
-import { AlbumMatch } from './Match'
+import { AlbumMatch, facts, releaseLink } from './Match'
+
+/** Editions with more tracks than yours, each with the tracks it adds. */
+function Editions({ upgrades }: { upgrades: Upgrade[] }) {
+  const [all, setAll] = useState(false)
+  if (upgrades.length === 0) return <p className="quiet">No other edition adds tracks to yours.</p>
+  const shown = all ? upgrades : upgrades.slice(0, 10)
+  return (
+    <div className="editions">
+      <h4>Editions with more tracks</h4>
+      <ul>
+        {shown.map((u) => (
+          <li key={u.release_id}>
+            <a href={releaseLink(u.release_id)} target="_blank" rel="noreferrer">
+              {facts(u) || u.title}
+            </a>
+            <small>
+              {[`${plural(u.tracks.length, 'more track')} than yours`, u.disambiguation]
+                .filter(Boolean)
+                .join(', ')}
+            </small>
+            <details>
+              <summary>What you’d get</summary>
+              <ol className="added">
+                {u.tracks.map((track, i) => (
+                  <li key={i}>{track}</li>
+                ))}
+              </ol>
+            </details>
+          </li>
+        ))}
+      </ul>
+      {upgrades.length > shown.length && (
+        <button type="button" onClick={() => setAll(true)}>
+          Show {upgrades.length - shown.length} more
+        </button>
+      )}
+    </div>
+  )
+}
 
 /** Sets the title as large as fits the measure, like lettering on a sleeve. */
 export function FittedTitle({ text }: { text: string }) {
@@ -89,6 +128,15 @@ export function AlbumDetail() {
     queryFn: () => api<Match>(`/albums/${id}/match`),
     enabled: !!query.data && !query.data.missing,
   })
+  // A link to #upgrades opens the album's upgrade settings, once there are some to open.
+  const hash = useRouterState({ select: (s) => s.location.hash })
+  const upgradable = !!known.data?.release && query.data?.missing === false
+  useEffect(() => {
+    const part = hash === 'upgrades' ? document.getElementById('upgrades') : null
+    if (!part) return
+    for (let d = part.closest('details'); d; d = d.parentElement?.closest('details') ?? null) d.open = true
+    part.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [hash, upgradable])
   if (query.error) return <PageError error={query.error} />
   const album = query.data
   if (!album) return <Loading />
@@ -136,16 +184,10 @@ export function AlbumDetail() {
           <>
             {!album.missing && release && (
               <div className="box-part">
-                <details className="part">
+                <details className="part" id="upgrades">
                   <summary>Upgrades</summary>
                   <UpgradeSwitch release={release} />
-                  {release.suggest && upgrades.length > 0 && (
-                    <p>
-                      <Link className="more-editions" to="/upgrades" search={{ q: release.title }}>
-                        {plural(upgrades.length, 'edition')} with more tracks
-                      </Link>
-                    </p>
-                  )}
+                  {release.suggest && <Editions upgrades={upgrades} />}
                 </details>
               </div>
             )}

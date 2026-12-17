@@ -59,6 +59,8 @@ pub async fn session(
     Ok(Json(serde_json::json!({
         "user": user,
         "setup_required": user_count(&state).await? == 0,
+        // Only to people who are signed in.
+        "version": user.is_some().then_some(env!("CARGO_PKG_VERSION")),
     })))
 }
 

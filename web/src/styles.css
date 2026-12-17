@@ -847,7 +847,15 @@ mark { background: color-mix(in srgb, var(--accent) 38%, transparent); color: in
 .part > summary ~ .badge { display: block; width: fit-content; }
 /* What a settings section holds sits in from its title. */
 .box-part > details::details-content { padding-left: 17px; }
-.box a.more-editions { font-size: 0.875rem; font-weight: 600; text-decoration: underline; }
+/* An album's editions with more tracks, in its Upgrades settings. */
+.editions { display: grid; gap: 8px; font-size: 0.875rem; justify-items: start; }
+.editions h4 { margin: 4px 0 0; font-size: 0.875rem; }
+.editions ul { list-style: none; margin: 0; padding: 0; width: 100%; }
+.editions ul > li { display: grid; gap: 2px; padding: 9px 0; border-top: 1px solid var(--rule); }
+.editions ul > li:first-child { border-top: 0; }
+.editions li > a { justify-self: start; font-weight: 600; text-decoration: underline; }
+.editions small { color: var(--quiet); font-size: 0.875rem; }
+.editions summary { padding: 4px 0; color: var(--quiet); cursor: pointer; }
 /* Moving files between an album's tracks and its extras. */
 .mover > summary { position: sticky; top: 0; z-index: 2; }
 .mover > summary.stuck { padding-block: 8px; background: var(--stock); }

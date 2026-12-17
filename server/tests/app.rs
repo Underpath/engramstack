@@ -597,6 +597,9 @@ async fn accounts_are_protected() {
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, _, _) = app.call("GET", "/api/albums", "", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // The version is for people who are signed in.
+    assert!(app.get("/api/session", &admin).await["version"].is_string());
+    assert!(app.get("/api/session", "").await["version"].is_null());
 
     // A request another site could forge lacks the custom header.
     let res = app

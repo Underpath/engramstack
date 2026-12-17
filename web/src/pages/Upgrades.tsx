@@ -93,7 +93,11 @@ export function UpgradesPage() {
               key={item.id}
               id={item.id}
               height={heightOf(item)}
-              what={`No more editions of ${item.title} will be suggested.`}
+              what={
+                <>
+                  Upgrades for <b>{item.title}</b> by <b>{item.artist}</b> won’t be suggested.
+                </>
+              }
               restore={{ upgrades: true }}
             />
           ) : (
@@ -130,6 +134,8 @@ function Upgrade({
           to: '/albums/$id',
           params: { id: String(item.album_id) },
           state: { crate: { list: 'upgrades', sort } },
+          // Straight to the album's upgrade settings.
+          hash: 'upgrades',
         } as const)
 
   return (
@@ -149,22 +155,14 @@ function Upgrade({
           <p>{item.artist}</p>
           <p className="wish-fact gain">
             <Glyph name="more" />
-            {plural(best.tracks.length, 'track')}
+            {album ? (
+              <Link {...album}>{plural(best.tracks.length, 'track')}</Link>
+            ) : (
+              plural(best.tracks.length, 'track')
+            )}
           </p>
         </div>
         <div className="wish-mine side">
-          <details>
-            <summary className="side-row">
-              <Glyph name="list" />
-              <span className="side-name">What you’d get</span>
-              <Glyph name="open" />
-            </summary>
-            <ol className="added">
-              {best.tracks.map((track, i) => (
-                <li key={i}>{track}</li>
-              ))}
-            </ol>
-          </details>
           <button
             className="side-row"
             disabled={change.isPending}

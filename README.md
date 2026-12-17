@@ -95,7 +95,8 @@ gonic). The app lists albums and songs and fetches covers; it never asks for aud
 - An upgrade is an official edition with recordings none of yours has, under names you do not
   already have that often, so clean edits do not count. Each album has a switch
   for this check, and it can also be set per artist or altogether. The Upgrades page can be
-  filtered by album or artist.
+  filtered by album or artist, and an album's own Upgrades settings list its editions with the
+  tracks each would add, linked to MusicBrainz.
 - Albums in your libraries are digital. Vinyl, CD and cassette can be recorded as well, or
   instead for an album you have no files of. Either way it is in your collection, and counts as
   listened to unless you say otherwise.
@@ -178,6 +179,10 @@ docker run --rm --network es-test -v "$PWD/server":/app -w /app \
   -v es-cargo:/usr/local/cargo/registry -v es-target:/target -e CARGO_TARGET_DIR=/target \
   -e TEST_DATABASE_URL=postgres://postgres:test@es-test-db/postgres rust:1.100-alpine cargo test
 ```
+
+Every push bumps the version, in `server/Cargo.toml` and `Cargo.lock`, and in
+`web/package.json` and `package-lock.json`: the minor number for something new, the patch number
+for a fix. Settings → About shows it.
 
 Web type check and build:
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { Glyph } from './icons'
 import { useChange } from './releases'
 import { ErrorNote } from './ui'
@@ -29,7 +29,7 @@ export function Removed({
   restore,
 }: {
   id: string
-  what: string
+  what: ReactNode
   height: number | undefined
   restore: { wishlisted: true } | { upgrades: true }
 }) {

@@ -29,6 +29,7 @@ const tabs = [
   ['releases', 'Releases', 'disc'],
   ['notifications', 'Notifications', 'bell'],
   ['account', 'Account', 'person'],
+  ['about', 'About', 'info'],
 ] as const
 
 export type SettingsSearch = { tab?: (typeof tabs)[number][0] }
@@ -90,6 +91,13 @@ export function SettingsPage(): ReactNode {
                 <People me={user} />
               </div>
             )}
+          </div>
+        )}
+        {open === 'about' && (
+          <div className="set-grid">
+            <div>
+              <About />
+            </div>
           </div>
         )}
       </div>
@@ -750,6 +758,35 @@ function Instance() {
           </p>
         </form>
       )}
+    </Box>
+  )
+}
+
+function About() {
+  const version = useSession().data?.version
+  return (
+    <Box title="Engramstack">
+      <ul>
+        <Row icon="status" end={<strong className="value num">{version ?? ''}</strong>}>
+          Version
+        </Row>
+        <Row icon="web">
+          <a href="https://github.com/Underpath/engramstack" target="_blank" rel="noreferrer">
+            Source and releases
+          </a>
+        </Row>
+      </ul>
+      <p className="quiet side-hint">
+        Album details come from{' '}
+        <a href="https://musicbrainz.org" target="_blank" rel="noreferrer">
+          MusicBrainz
+        </a>
+        , and covers from the{' '}
+        <a href="https://coverartarchive.org" target="_blank" rel="noreferrer">
+          Cover Art Archive
+        </a>
+        .
+      </p>
     </Box>
   )
 }

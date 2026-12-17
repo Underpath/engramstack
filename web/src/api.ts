@@ -26,7 +26,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 }
 
 export type User = { id: number; username: string; is_admin: boolean }
-export type Session = { user: User | null; setup_required: boolean }
+export type Session = { user: User | null; setup_required: boolean; version: string | null }
 
 export type AlbumCard = {
   group: string

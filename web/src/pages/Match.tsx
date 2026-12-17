@@ -8,7 +8,7 @@ import { useMatching } from '../queries'
 import { releaseDate } from '../releases'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 
-const releaseLink = (id: string) => `https://musicbrainz.org/release/${id}`
+export const releaseLink = (id: string) => `https://musicbrainz.org/release/${id}`
 
 type Decision =
   | { action: 'use'; release: string }
@@ -45,7 +45,7 @@ const area = (code: string) =>
         : code
 
 /** What tells editions apart. */
-const facts = (c: Pick<Candidate, 'date' | 'country' | 'format'>) =>
+export const facts = (c: Pick<Candidate, 'date' | 'country' | 'format'>) =>
   [
     c.date && releaseDate(c.date),
     c.country && area(c.country),
