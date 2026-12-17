@@ -53,6 +53,13 @@ export function AlbumView({
   const tracks = files.filter((t) => !t.extra)
   const extras = files.filter((t) => t.extra)
   const date = release?.date ? releaseDate(release.date) : year ? String(year) : 'Date unknown'
+  // Opened when something wants attention, and never shut again from here: a match made
+  // under it would otherwise close the box on the person making it.
+  const box = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    if (unsettled && box.current) box.current.open = true
+  }, [unsettled])
+
   return (
     <article className="album">
       <Artwork coverId={coverId} />
@@ -142,7 +149,7 @@ export function AlbumView({
           </section>
         )}
         {settings && (
-          <details className="box fold" open={unsettled}>
+          <details className="box fold" ref={box}>
             <summary>Settings</summary>
             <div className="fold-body">{settings}</div>
           </details>

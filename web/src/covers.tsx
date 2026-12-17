@@ -63,7 +63,7 @@ export function CoverPicker({ albumId }: { albumId: number }) {
           <div className="actions">
             {data.can_search && !data.searched && (
               <button disabled={data.searching || find.isPending} onClick={() => find.mutate()}>
-                {data.searching ? 'Looking' : 'Look for covers from other editions'}
+                {data.searching ? 'Looking' : 'Look for covers'}
               </button>
             )}
             {data.chosen !== null && (

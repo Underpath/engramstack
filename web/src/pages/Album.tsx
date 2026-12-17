@@ -59,6 +59,8 @@ function note(match?: Match) {
   const show = () => {
     const box = document.querySelector('.musicbrainz')
     for (let d = box?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true
+    const change = box?.querySelector('details.change')
+    if (change instanceof HTMLDetailsElement) change.open = true
     box?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
   return (

@@ -3,7 +3,9 @@ import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Sleeve } from '../AlbumGrid'
 import { api, type Candidate, type Match, type Release, type Track, type Unsettled } from '../api'
+import { loosely } from '../fold'
 import { useMatching } from '../queries'
+import { releaseDate } from '../releases'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 
 const releaseLink = (id: string) => `https://musicbrainz.org/release/${id}`
@@ -14,80 +16,116 @@ type Decision =
   | { action: 'retry' }
   | { action: 'reject' }
 
-function useDecide(albumId: number) {
+function useDecide(albumId: number, onDone?: () => void) {
   const client = useQueryClient()
   return useMutation({
     mutationFn: (decision: Decision) => api(`/albums/${albumId}/match`, 'POST', decision),
-    onSuccess: () =>
-      Promise.all(
+    onSuccess: () => {
+      // Here and not at the call, which is forgotten if the menu has gone by then.
+      onDone?.()
+      return Promise.all(
         ['match', 'matching', 'unsettled', 'album'].map((key) =>
           client.invalidateQueries({ queryKey: [key] }),
         ),
-      ),
+      )
+    },
   })
 }
 
+const regions = new Intl.DisplayNames(undefined, { type: 'region' })
+
+/** Where an edition came out. XE and XW are MusicBrainz's own codes. */
+const area = (code: string) =>
+  code === 'XE'
+    ? 'Europe'
+    : code === 'XW'
+      ? 'Worldwide'
+      : /^[A-Z]{2}$/.test(code)
+        ? regions.of(code)
+        : code
+
 /** What tells editions apart. */
-const facts = (c: Candidate) =>
-  [c.date, c.country, c.format, plural(c.tracks, 'track'), c.disambiguation]
+const facts = (c: Pick<Candidate, 'date' | 'country' | 'format'>) =>
+  [
+    c.date && releaseDate(c.date),
+    c.country && area(c.country),
+    c.format === 'Digital Media' ? 'Digital' : c.format,
+  ]
     .filter(Boolean)
     .join(', ')
 
+const same = (a: string, b: string) => loosely(a, b) && loosely(b, a)
+
 function Releases({
+  album,
   releases,
   chosen,
-  verb,
   onUse,
   busy,
   have,
 }: {
+  album: { title: string; artist: string }
   /** How many songs the album has, to say what an edition with fewer would leave over. */
   have?: number
   releases: Candidate[]
   chosen?: string | null
-  verb: string
   onUse: (id: string) => void
   busy: boolean
 }) {
   return (
     <ul className="releases">
-      {releases.map((r) => (
-        <li key={r.release_id}>
-          <span>
-            <a href={releaseLink(r.release_id)} target="_blank" rel="noreferrer">
-              {r.title}
-            </a>
-            {r.artist && ` by ${r.artist}`}
-            <small>{facts(r)}</small>
-            {have !== undefined && r.tracks < have && (
+      {releases.map((r) => {
+        // A row is named only where it could be taken for another album. Editions of this one
+        // are told apart by their facts.
+        const other =
+          !same(r.title, album.title) || (!!r.artist && !same(r.artist, album.artist))
+        const name = other ? [r.title, r.artist].filter(Boolean).join(' by ') : ''
+        const told = facts(r)
+        return (
+          <li key={r.release_id}>
+            <span>
+              <strong>{name || told || r.title}</strong>
               <small>
-                Your other {plural(have - r.tracks, 'file')} would go to Extras, if all its tracks
-                are there.
+                {[name && told, plural(r.tracks, 'track'), r.disambiguation]
+                  .filter(Boolean)
+                  .join(', ')}
               </small>
+              {have !== undefined && r.tracks < have && (
+                <small>
+                  Your other {plural(have - r.tracks, 'file')} would go to Extras, if all its tracks
+                  are there.
+                </small>
+              )}
+            </span>
+            <a href={releaseLink(r.release_id)} target="_blank" rel="noreferrer">
+              MusicBrainz
+            </a>
+            {r.release_id === chosen ? (
+              <span className="yours">Yours</span>
+            ) : (
+              <button type="button" onClick={() => onUse(r.release_id)} disabled={busy}>
+                Use this
+              </button>
             )}
-          </span>
-          {r.release_id === chosen ? (
-            <span className="badge">Yours</span>
-          ) : (
-            <button onClick={() => onUse(r.release_id)} disabled={busy}>
-              {verb}
-            </button>
-          )}
-        </li>
-      ))}
+          </li>
+        )
+      })}
     </ul>
   )
 }
 
-/** Searching for the right release, pasting one, or saying there is none. */
+/** Searching for the right release, or pasting one. */
 function Correct({
   album,
+  onDone,
   children,
 }: {
   album: { id: number; title: string; artist: string }
+  onDone?: () => void
+  /** The way back, which shares the row of the last button. */
   children?: ReactNode
 }) {
-  const decide = useDecide(album.id)
+  const decide = useDecide(album.id, onDone)
   const [terms, setTerms] = useState<{ title: string; artist: string }>()
   const search = useQuery({
     queryKey: ['match-search', album.id, terms],
@@ -119,9 +157,10 @@ function Correct({
       {search.isFetching && <p className="quiet">Searching</p>}
       <ErrorNote error={search.error} />
       {search.data?.length === 0 && <p>Nothing found. Try fewer words.</p>}
-      {search.data && <Releases releases={search.data} verb="Use this" onUse={use} busy={decide.isPending} />}
+      {search.data && (
+        <Releases album={album} releases={search.data} onUse={use} busy={decide.isPending} />
+      )}
       <form
-        className="inline-form"
         onSubmit={(e) => {
           e.preventDefault()
           use(String(new FormData(e.currentTarget).get('release')))
@@ -131,10 +170,14 @@ function Correct({
           Or paste a release link from musicbrainz.org
           <input name="release" required />
         </label>
-        <button className="primary">Use this edition</button>
+        <div className="act">
+          <button className="primary" disabled={decide.isPending}>
+            Use this edition
+          </button>
+          {children}
+        </div>
       </form>
       <ErrorNote error={decide.error} />
-      {children}
     </div>
   )
 }
@@ -145,45 +188,105 @@ const Chevron = () => (
   </svg>
 )
 
-/** What can be said about an album that is not matched to a release: which album it is, which
- * edition, or that MusicBrainz does not have it. */
+type Step = 'choose' | 'confirm' | 'reject' | 'editions' | 'find' | 'retry'
+
+/** What can be said about an album: which edition it is, which album, or that it is to be left
+ * unmatched. Each choice opens its own step, and nothing is done until a button there is pressed. */
 function Settle({
   album,
   editions,
   current,
   group,
+  rejected,
+  again,
   summary,
-  start = 'choose',
-  onClose,
   heading,
   have,
+  onDone,
 }: {
   have?: number
   heading?: string
   album: { id: number; title: string; artist: string }
-  /** Where to begin. Going back from there leaves, if there is somewhere to leave to. */
-  start?: 'choose' | 'editions' | 'find'
-  onClose?: () => void
   /** The editions of the album, or the likeliest ones. */
   editions: Candidate[]
   /** The edition the album is matched to now, if any. */
   current?: string | null
   /** The album is matched to a release group, whichever edition it is. */
-  group?: string | null
+  group?: boolean
+  /** The album has been left unmatched. */
+  rejected?: boolean
+  /** There is a match or a choice to forget. */
+  again?: boolean
   summary?: string
+  onDone?: () => void
 }) {
-  const decide = useDecide(album.id)
-  const [step, setStep] = useState<'choose' | 'confirm' | 'editions' | 'find'>(start)
+  const [step, setStep] = useState<Step>('choose')
+  const decide = useDecide(album.id, () => {
+    setStep('choose')
+    onDone?.()
+  })
   const best = editions[0]
   const busy = decide.isPending
-  const leaves = step === start && !!onClose
-  const goBack = () => (leaves ? onClose() : setStep('choose'))
   const back = (
-    <button className="back" onClick={goBack}>
-      {leaves ? 'Cancel' : 'Back'}
+    <button type="button" onClick={() => setStep('choose')}>
+      Back
     </button>
   )
-  const nothing = group || current
+  const foot = <div className="foot">{back}</div>
+  const its = best && (
+    <>
+      It’s <b>{best.title}</b> by <b>{best.artist || album.artist}</b>.
+    </>
+  )
+
+  const choice = (to: Step, title: string, text: ReactNode, chosen?: boolean) => (
+    <li>
+      <button type="button" className={chosen ? 'opt lead' : 'opt'} onClick={() => setStep(to)}>
+        <strong>
+          {title}
+          {chosen && <span className="badge">Current</span>}
+        </strong>
+        <span className="d">{text}</span>
+        <Chevron />
+      </button>
+    </li>
+  )
+
+  /** A step that asks before doing something. */
+  const ask = (
+    question: string,
+    text: ReactNode,
+    verb: string,
+    decision: Decision,
+    done?: boolean,
+  ) => (
+    <div className="steps">
+      <p>
+        <strong>{question}</strong>
+      </p>
+      <p>{text}</p>
+      <ErrorNote error={decide.error} />
+      {done ? (
+        <>
+          <p className="quiet">This is your current choice.</p>
+          {foot}
+        </>
+      ) : (
+        <div className="act">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => decide.mutate(decision)}
+          >
+            {verb}
+          </button>
+          {back}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <div className="settle">
       {step === 'choose' && (
@@ -191,99 +294,80 @@ function Settle({
           {heading && <h4>{heading}</h4>}
           {summary && <p className="quiet">{summary}</p>}
           <ul className="opts">
-            {best && (
-              <li>
-                <button className={group && !current ? 'opt lead' : 'opt'} onClick={() => setStep('confirm')}>
-                  <strong>
-                    It’s this album
-                    {group && !current && <span className="badge">Current</span>}
-                  </strong>
-                  <span className="d">
-                    Count it as {best.title} and link the artist. No edition is recorded.
-                  </span>
-                  <Chevron />
-                </button>
-              </li>
+            {editions.length > 0 &&
+              choice(
+                'editions',
+                'It’s one of the editions in MusicBrainz',
+                'Choose a MusicBrainz release that matches.',
+                !!current,
+              )}
+            {best &&
+              choice(
+                'confirm',
+                'It’s this album, but the edition is not in MusicBrainz',
+                <>{its} The artist is linked to MusicBrainz, and no edition is recorded.</>,
+                group,
+              )}
+            {choice(
+              'reject',
+              'Leave unmatched',
+              'It stays in your collection, using your files’ tags.',
+              rejected,
             )}
-            {editions.length > 0 && (
-              <li>
-                <button className={current ? 'opt lead' : 'opt'} onClick={() => setStep('editions')}>
-                  <strong>
-                    It’s one of the editions
-                    {current && <span className="badge">Current</span>}
-                  </strong>
-                  <span className="d">Choose the edition that matches your files.</span>
-                  <Chevron />
-                </button>
-              </li>
-            )}
-            <li>
-              <button className="opt" onClick={() => decide.mutate({ action: 'reject' })} disabled={busy}>
-                <strong>It’s not on MusicBrainz</strong>
-                <span className="d">
-                  Leave it unmatched. It stays in your collection, without a link, and moves out of
-                  Review.
-                </span>
-                <Chevron />
-              </button>
-            </li>
+            {choice('find', 'It’s a different album', 'Search MusicBrainz, or paste a release link.')}
+            {again &&
+              choice(
+                'retry',
+                'Match again from the files',
+                'Forgets your choice and reads your files’ tags again.',
+              )}
           </ul>
-          <ErrorNote error={decide.error} />
-          <button className="back" onClick={() => setStep('find')}>
-            Search for it, or paste an address
-          </button>
-          {nothing && (
-            <button className="back" onClick={() => decide.mutate({ action: 'retry' })} disabled={busy}>
-              Match again from the files
-            </button>
-          )}
-          {onClose && <div className="foot">{back}</div>}
         </>
-      )}
-      {step === 'confirm' && best && (
-        <div className="steps">
-          <p>
-            <strong>Count it as the album {best.title}?</strong>
-          </p>
-          <p>
-            Your files will show as in your collection, and the artist will be linked to
-            MusicBrainz. Without an edition it isn’t marked partial, and upgrades still compare
-            your files with every official edition.
-          </p>
-          <ErrorNote error={decide.error} />
-          <div className="actions">
-            <button
-              className="primary"
-              autoFocus
-              disabled={busy}
-              onClick={() => decide.mutate({ action: 'group', release: best.release_id })}
-            >
-              Use this album
-            </button>
-            <button onClick={() => setStep('choose')}>Back</button>
-          </div>
-        </div>
       )}
       {step === 'editions' && (
         <div className="steps">
           <h4>Which edition is yours?</h4>
           <Releases
+            album={album}
             releases={editions}
             have={have}
             chosen={current}
-            verb="Use this"
             onUse={(release) => decide.mutate({ action: 'use', release })}
             busy={busy}
           />
           <ErrorNote error={decide.error} />
-          <div className="foot">{back}</div>
+          {foot}
         </div>
       )}
+      {step === 'confirm' &&
+        best &&
+        ask(
+          'Use this album without an edition?',
+          <>{its} Upgrades will compare your files with every edition.</>,
+          'Use this album',
+          { action: 'group', release: best.release_id },
+          group,
+        )}
+      {step === 'reject' &&
+        ask(
+          'Leave this album unmatched?',
+          'This removes the MusicBrainz links and any cover taken from there.',
+          'Leave unmatched',
+          { action: 'reject' },
+          rejected,
+        )}
+      {step === 'retry' &&
+        ask(
+          'Match again from the files?',
+          'Forgets your choice and reads your files’ tags again.',
+          'Match again',
+          { action: 'retry' },
+        )}
       {step === 'find' && (
         <div className="steps">
           <h4>Find the album</h4>
-          <Correct album={album}>
-            <div className="foot">{back}</div>
+          <Correct album={album} onDone={onDone}>
+            {back}
           </Correct>
         </div>
       )}
@@ -292,9 +376,9 @@ function Settle({
 }
 
 const matchedHow = {
-  tags: 'Matched from tags',
-  search: 'Matched by search',
-  manual: 'Chosen by you',
+  tags: 'Matched from your files’ tags.',
+  search: 'Matched by search.',
+  manual: 'Chosen by you.',
 }
 
 const editionRange = (editions: Candidate[]) => {
@@ -303,12 +387,23 @@ const editionRange = (editions: Candidate[]) => {
   return low === high ? `${plural(low, 'track')}` : `between ${low} and ${high} tracks`
 }
 
-/** Why there is no release to show. */
-function describe(match: Match) {
-  if (match.state === 'rejected') return 'Marked as not being on MusicBrainz.'
-  if (match.state === 'review') return 'Not sure which album this is. Choose one below.'
-  if (match.state === 'unmatched') return 'Nothing suitable was found.'
-  return match.enabled ? 'Waiting to be matched.' : 'Matching is off.'
+/** What the album is now, in a heading and a line under it. */
+function standing(match: Match, title: string): [string, string] {
+  if (match.state === 'matched') {
+    if (!match.release_id && match.release_group_id) {
+      return ['Edition not in MusicBrainz', 'Upgrades compare your files with every edition.']
+    }
+    const edition = match.editions.find((e) => e.release_id === match.release_id)
+    return [(edition && facts(edition)) || title, matchedHow[match.source ?? 'search']]
+  }
+  if (match.state === 'rejected') return ['Left unmatched', 'Showing what is in your files’ tags.']
+  if (match.state === 'review') {
+    return ['Which album is it?', 'It isn’t an exact match for any edition on MusicBrainz.']
+  }
+  if (match.state === 'unmatched') return ['Which album is it?', 'Nothing suitable was found.']
+  return match.enabled
+    ? ['Checking MusicBrainz', 'This can take a few seconds.']
+    : ['Waiting to be matched', 'Matching is off.']
 }
 
 /** Which release an album is, how that was decided, and the means to change it. */
@@ -316,12 +411,12 @@ export function AlbumMatch({
   album,
   known,
 }: {
-  album: { id: number; title: string; artist: string; cover_id: number | null; tracks: Track[] }
+  album: { id: number; title: string; artist: string; tracks: Track[] }
   /** What MusicBrainz knows of the album it is matched to. */
   known?: Release
 }) {
-  const [fixing, setFixing] = useState<'choose' | 'editions' | 'find' | null>(null)
-  const decide = useDecide(album.id)
+  const [changing, setChanging] = useState(false)
+  const [saved, setSaved] = useState(false)
   const client = useQueryClient()
   const query = useQuery({
     queryKey: ['match', album.id],
@@ -341,90 +436,72 @@ export function AlbumMatch({
 
   // Opens by itself while there is something to settle.
   const fold = useRef<HTMLDetailsElement>(null)
-  const waiting = state === 'review' || state === 'unmatched'
+  const unsettled = state === 'review' || state === 'unmatched'
   useEffect(() => {
-    if (waiting && fold.current) fold.current.open = true
-  }, [waiting])
+    if (unsettled && fold.current) fold.current.open = true
+  }, [unsettled])
 
   const match = query.data
   if (!match) return <ErrorNote error={query.error} />
   const matched = match.state === 'matched'
-  // Which edition it is shows only when changing it, the current one first.
-  const editions = (matched ? match.editions : match.candidates)
-    .map((e) => ({ artist: '', ...e }))
-    .sort(
-      (a, b) =>
-        Number(b.release_id === match.release_id) - Number(a.release_id === match.release_id),
-    )
-  const groupOnly = matched && !match.release_id && !!match.release_group_id
-  const rejected = match.state === 'rejected'
-  const unsettled = match.state === 'review' || match.state === 'unmatched'
-  const begin = rejected ? 'find' : groupOnly ? 'editions' : 'choose'
-  const opener = rejected
-    ? 'Find it another way'
-    : groupOnly
-      ? 'Choose an edition'
-      : matched
-        ? 'Change the match'
-        : 'Match it'
+  const [name, line] = standing(match, known?.title ?? album.title)
+  // Only an edition is linked. The album's own link is under the cover.
+  const link = matched && match.release_id ? releaseLink(match.release_id) : null
+  const settle = (
+    <Settle
+      album={album}
+      // The current edition first.
+      editions={(matched ? match.editions : match.candidates)
+        .map((e) => ({ artist: '', ...e }))
+        .sort(
+          (a, b) =>
+            Number(b.release_id === match.release_id) - Number(a.release_id === match.release_id),
+        )}
+      current={match.release_id}
+      group={matched && !match.release_id && !!match.release_group_id}
+      rejected={match.state === 'rejected'}
+      again={!unsettled}
+      have={album.tracks.filter((t) => !t.video).length}
+      onDone={() => {
+        setSaved(true)
+        setChanging(false)
+      }}
+    />
+  )
   return (
-    <details className="part musicbrainz" ref={fold}>
-      <summary>MusicBrainz</summary>
-      {matched ? (
-        <span className="badge">{matchedHow[match.source ?? 'search']}</span>
-      ) : (
-        <p>{describe(match)}</p>
-      )}
-      {groupOnly && (
-        <>
-          <div className="record">
-            <Sleeve
-              album={{
-                title: match.group_title ?? album.title,
-                cover_id: known?.cover_id ?? album.cover_id,
-              }}
-              size={250}
-            />
-            <div>
-              <strong>{match.group_title}</strong>
-              <span className="quiet">
-                {[known?.artist || album.artist, known?.date?.slice(0, 4)].filter(Boolean).join(', ')}
-              </span>
-            </div>
-          </div>
-          <p>Edition not known. Upgrades compare your files with every edition.</p>
-        </>
-      )}
+    <details
+      className="part musicbrainz"
+      ref={fold}
+      onToggle={(e) => {
+        if (e.target === e.currentTarget && !e.currentTarget.open) setChanging(false)
+      }}
+    >
+      <summary>Edition</summary>
+      <div className="now" role="status">
+        <strong>{name}</strong>
+        <span className="quiet">
+          {saved && !match.note && match.state !== 'pending' && 'Saved. '}
+          {line}
+        </span>
+        {link && (
+          <a href={link} target="_blank" rel="noreferrer">
+            View on MusicBrainz
+          </a>
+        )}
+      </div>
       {match.note && <p className="notice">{match.note}</p>}
-      <ErrorNote error={decide.error} />
-      {fixing || unsettled ? (
-        <div className="panel">
-          <Settle
-            album={album}
-            editions={editions}
-            current={match.release_id}
-            group={groupOnly ? match.release_group_id : null}
-            start={begin}
-            have={album.tracks.filter((t) => !t.video).length}
-            heading={
-              unsettled
-                ? 'Which album is it?'
-                : begin === 'choose'
-                  ? 'Change the match'
-                  : undefined
-            }
-            onClose={unsettled ? undefined : () => setFixing(null)}
-          />
-        </div>
+      {unsettled ? (
+        <div className="panel">{settle}</div>
       ) : (
-        <div className="actions">
-          {match.state === 'rejected' && (
-            <button onClick={() => decide.mutate({ action: 'retry' })} disabled={decide.isPending}>
-              Match again from the files
-            </button>
-          )}
-          <button onClick={() => setFixing(begin)}>{opener}</button>
-        </div>
+        <details
+          className="change"
+          open={changing}
+          onToggle={(e) => setChanging(e.currentTarget.open)}
+        >
+          <summary>Change</summary>
+          {/* Made afresh each time, so it always opens on the choices. */}
+          {changing && <div className="panel">{settle}</div>}
+        </details>
       )}
     </details>
   )
@@ -468,7 +545,7 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
               <div className="panel">
                 <h4>Find the album</h4>
                 <Correct album={album}>
-                  <button className="back" onClick={() => setSearching(false)}>
+                  <button type="button" onClick={() => setSearching(false)}>
                     Cancel
                   </button>
                 </Correct>

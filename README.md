@@ -137,8 +137,8 @@ musicbrainz.org, coverartarchive.org, archive.org, theaudiodb.com and r2.theaudi
   request. Their track credits follow afterwards, one album at a time.
 - Others are searched for by title and artist, and accepted only if the title, artist, track
   count and track names all agree. The rest appear under Review.
-- On an album page you can pick another edition, search, paste a release link from musicbrainz.org, or say it
-  is not on MusicBrainz. Your choice is kept through rescans.
+- On an album page you can pick another edition, search, paste a release link from musicbrainz.org, or
+  leave it unmatched. Your choice is kept through rescans.
 - Matching runs in the background at about one request a second. Tagged albums are matched in
   minutes; the artists' releases, credits and other editions of a few thousand albums take a few
   hours more. Progress is in Settings.
