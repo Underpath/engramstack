@@ -1,6 +1,7 @@
 //! Matching the collection against MusicBrainz, as a queue of jobs that survives restarts.
 
 pub mod client;
+pub mod extras;
 mod portraits;
 pub mod score;
 pub mod store;
@@ -88,13 +89,21 @@ impl From<&Release> for Candidate {
 /// Puts new and changed albums into the queue.
 pub async fn enqueue_new(db: &PgPool) -> Result<(), sqlx::Error> {
     const COUNTS: &str = "SELECT a.id, count(f.id)::integer AS n FROM albums a \
-        JOIN files f ON f.album_id = a.id WHERE a.missing_since IS NULL GROUP BY a.id";
+        JOIN files f ON f.album_id = a.id AND NOT f.is_extra WHERE a.missing_since IS NULL GROUP BY a.id";
     let mut tx = db.begin().await?;
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "INSERT INTO album_matches (album_id, track_count) SELECT id, n FROM ({COUNTS}) c \
          ON CONFLICT (album_id) DO NOTHING"
     )))
     .execute(&mut *tx)
+    .await?;
+    // Those whose songs need sorting into tracks and extras, for new or changed files.
+    let unsorted: Vec<i64> = sqlx::query_scalar(
+        "SELECT m.album_id FROM album_matches m WHERE m.state = 'matched' AND (NOT m.extras_sorted \
+           OR m.track_count <> (SELECT count(*) FROM files f \
+                                WHERE f.album_id = m.album_id AND NOT f.is_extra))",
+    )
+    .fetch_all(&mut *tx)
     .await?;
     // More or fewer files than last time is a reason to look again, unless a person decided.
     sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -128,6 +137,9 @@ pub async fn enqueue_new(db: &PgPool) -> Result<(), sqlx::Error> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    for album in unsorted {
+        extras::sort(db, album).await?;
+    }
     discovery::track_artists(db).await?;
     discovery::clear_wishlist(db).await?;
     schedule_artists(db).await
@@ -254,7 +266,8 @@ pub async fn decide(
     };
     sqlx::query(
         "INSERT INTO album_matches (album_id, track_count) \
-         SELECT $1, count(*) FROM files WHERE album_id = $1 ON CONFLICT DO NOTHING",
+         SELECT $1, count(*) FROM files WHERE album_id = $1 AND NOT is_extra \
+         ON CONFLICT DO NOTHING",
     )
     .bind(album_id)
     .execute(&state.db)
@@ -278,6 +291,8 @@ pub async fn decide(
     .bind(group_only)
     .execute(&state.db)
     .await?;
+    // Until it is matched again, every song is a track.
+    extras::sort(&state.db, album_id).await?;
     if !reject {
         enqueue_urgent(&state.db, album_id).await?;
         state.mb_wake.notify_one();
@@ -311,6 +326,7 @@ pub async fn local_album(db: &PgPool, album_id: i64) -> Result<Option<Files>, sq
     let Some(head) = head else { return Ok(None) };
     let tracks: Vec<String> = sqlx::query_scalar(
         "SELECT coalesce(title, '') FROM files WHERE album_id = $1 \
+           AND moved IS NOT TRUE AND NOT (video AND is_extra) \
          ORDER BY coalesce(disc_no, 1), track_no NULLS LAST, rel_path",
     )
     .bind(album_id)
@@ -503,6 +519,7 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
             .bind(rev)
             .execute(db)
             .await?;
+            extras::sort(db, album_id).await?;
         }
     }
     Ok(())
@@ -511,6 +528,7 @@ async fn match_album(state: &AppState, client: &Client, album_id: i64) -> Result
 /// What a newly matched album sets off.
 async fn follow_up(state: &AppState, album_id: i64, release: &Release) -> Result<(), sqlx::Error> {
     let db = &state.db;
+    extras::sort(db, album_id).await?;
     store::identify_artist(db, album_id, release).await?;
     sqlx::query(
         "INSERT INTO jobs (kind, ref, priority) SELECT 'editions', id, $2 \
@@ -637,6 +655,7 @@ async fn fetch_details(state: &AppState, client: &Client, id: &str) -> Result<()
     let release = client.release(id).await?;
     if release.release_group.is_some() {
         store::full_release(&state.db, &release).await?;
+        sort_matched(&state.db, "release_id", id).await?;
     }
     Ok(())
 }
@@ -656,6 +675,21 @@ async fn fetch_editions(state: &AppState, client: &Client, group: &str) -> Resul
         }
     }
     tx.commit().await?;
+    sort_matched(&state.db, "release_group_id", group).await?;
+    Ok(())
+}
+
+/// Sorts the songs of the albums matched to a release or group whose tracks have arrived.
+async fn sort_matched(db: &PgPool, column: &'static str, id: &str) -> Result<(), sqlx::Error> {
+    let albums: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT album_id FROM album_matches WHERE state = 'matched' AND {column} = $1"
+    )))
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    for album in albums {
+        extras::sort(db, album).await?;
+    }
     Ok(())
 }
 

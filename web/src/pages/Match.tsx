@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Sleeve } from '../AlbumGrid'
-import { api, type Candidate, type Match, type Unsettled } from '../api'
+import { api, type Candidate, type Match, type Track, type Unsettled } from '../api'
 import { useMatching } from '../queries'
 import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 
@@ -39,7 +39,10 @@ function Releases({
   verb,
   onUse,
   busy,
+  have,
 }: {
+  /** How many songs the album has, to say what an edition with fewer would leave over. */
+  have?: number
   releases: Candidate[]
   chosen?: string | null
   verb: string
@@ -56,6 +59,12 @@ function Releases({
             </a>
             {r.artist && ` by ${r.artist}`}
             <small>{facts(r)}</small>
+            {have !== undefined && r.tracks < have && (
+              <small>
+                Your other {plural(have - r.tracks, 'file')} would go to Extras, if all its tracks
+                are there.
+              </small>
+            )}
           </span>
           {r.release_id === chosen ? (
             <span className="badge">Yours</span>
@@ -147,7 +156,9 @@ function Settle({
   start = 'choose',
   onClose,
   heading,
+  have,
 }: {
+  have?: number
   heading?: string
   album: { id: number; title: string; artist: string }
   /** Where to begin. Going back from there leaves, if there is somewhere to leave to. */
@@ -258,6 +269,7 @@ function Settle({
           <h4>Which edition is yours?</h4>
           <Releases
             releases={editions}
+            have={have}
             chosen={current}
             verb="Use this"
             onUse={(release) => decide.mutate({ action: 'use', release })}
@@ -300,7 +312,11 @@ function describe(match: Match) {
 }
 
 /** Which release an album is, how that was decided, and the means to change it. */
-export function AlbumMatch({ album }: { album: { id: number; title: string; artist: string } }) {
+export function AlbumMatch({
+  album,
+}: {
+  album: { id: number; title: string; artist: string; tracks: Track[] }
+}) {
   const [fixing, setFixing] = useState<'choose' | 'editions' | 'find' | null>(null)
   const decide = useDecide(album.id)
   const client = useQueryClient()
@@ -365,6 +381,7 @@ export function AlbumMatch({ album }: { album: { id: number; title: string; arti
             current={match.release_id}
             group={groupOnly ? match.release_group_id : null}
             start={begin}
+            have={album.tracks.filter((t) => !t.video).length}
             heading={
               unsettled
                 ? 'Which release is it?'
@@ -443,6 +460,7 @@ function UnsettledAlbum({ album, rejected }: { album: Unsettled; rejected: boole
             </p>
             <Settle
               album={album}
+              have={album.tracks}
               editions={album.candidates}
               summary={
                 album.candidates.length > 0

@@ -54,6 +54,13 @@ export type Shelved = Omit<AlbumCard, 'id' | 'artist_id'> & {
   artist_id: number | null
 }
 export type Track = {
+  /** Set for files in the collection. */
+  id?: number
+  video?: boolean
+  /** Kept with the album, but not one of its tracks. */
+  extra?: boolean
+  /** Whether that is as a person said. */
+  moved?: boolean
   disc_no: number | null
   track_no: number | null
   title: string | null

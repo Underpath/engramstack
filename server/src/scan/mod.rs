@@ -190,6 +190,9 @@ pub(crate) async fn store_file(
         t.album_artist.as_deref(),
         t.release_mbid.as_deref(),
     );
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let numbered = t.track_no.is_some() || name.starts_with(|c: char| c.is_ascii_digit());
+    let tagged = t.album.is_some();
     let track_title = t.title.clone().or_else(|| {
         let name = rel.rsplit('/').next().unwrap_or(rel);
         tags::clean(name.rsplit_once('.').map_or(name, |(stem, _)| stem))
@@ -198,8 +201,8 @@ pub(crate) async fn store_file(
         "INSERT INTO files (library_id, rel_path, size, mtime_ns, error, album_key, album_title, \
            album_artist, album_artist_mbid, title, artist, composer, track_no, disc_no, year, \
            duration_ms, format, release_mbid, release_group_mbid, recording_mbid, release_type, \
-           compilation, image_id, cover_error) \
-         VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) \
+           compilation, image_id, cover_error, video, numbered, tagged) \
+         VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) \
          ON CONFLICT (library_id, rel_path) DO UPDATE SET \
            size = excluded.size, mtime_ns = excluded.mtime_ns, error = NULL, \
            album_key = excluded.album_key, album_title = excluded.album_title, \
@@ -210,7 +213,8 @@ pub(crate) async fn store_file(
            release_mbid = excluded.release_mbid, release_group_mbid = excluded.release_group_mbid, \
            recording_mbid = excluded.recording_mbid, release_type = excluded.release_type, \
            compilation = excluded.compilation, image_id = excluded.image_id, \
-           cover_error = excluded.cover_error",
+           cover_error = excluded.cover_error, video = excluded.video, \
+           numbered = excluded.numbered, tagged = excluded.tagged",
     )
     .bind(library_id)
     .bind(rel)
@@ -235,6 +239,9 @@ pub(crate) async fn store_file(
     .bind(t.compilation)
     .bind(image_id)
     .bind(cover_error)
+    .bind(t.video)
+    .bind(numbered)
+    .bind(tagged)
     .execute(&state.db)
     .await?;
     Ok(())

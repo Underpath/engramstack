@@ -318,6 +318,12 @@ pub async fn albums(
 
 #[derive(Serialize, FromRow)]
 pub struct Track {
+    id: i64,
+    video: bool,
+    /// Kept with the album, but not one of its tracks.
+    extra: bool,
+    /// Whether that is as a person said.
+    moved: bool,
     disc_no: Option<i32>,
     track_no: Option<i32>,
     title: Option<String>,
@@ -380,7 +386,8 @@ pub async fn album(
     .fetch_all(&state.db)
     .await?;
     album.tracks = sqlx::query_as(
-        "SELECT f.disc_no, f.track_no, f.title, f.artist, \
+        "SELECT f.id, f.video, f.is_extra AS extra, f.moved IS NOT NULL AS moved, \
+           f.disc_no, f.track_no, f.title, f.artist, \
            coalesce(f.composer, (SELECT t.composers FROM mb_tracks t WHERE t.release_id = $2 \
              AND (t.recording_id = f.recording_mbid \
                OR (t.medium = coalesce(f.disc_no, 1) AND t.position = f.track_no)) \

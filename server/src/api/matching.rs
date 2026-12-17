@@ -232,6 +232,35 @@ fn release_id(input: &str) -> Option<String> {
 }
 
 #[derive(Deserialize)]
+pub struct Move {
+    extra: bool,
+}
+
+/// Moves a file between an album's tracks and its extras, which holds against later sorting.
+pub async fn move_file(
+    user: User,
+    State(state): State<AppState>,
+    Path((id, file)): Path<(i64, i64)>,
+    Json(to): Json<Move>,
+) -> ApiResult<Json<serde_json::Value>> {
+    require_album(&state, &user, id).await?;
+    let moved = sqlx::query(
+        "UPDATE files SET moved = CASE WHEN $3 = extra THEN NULL ELSE $3 END \
+         WHERE id = $2 AND album_id = $1",
+    )
+    .bind(id)
+    .bind(file)
+    .bind(to.extra)
+    .execute(&state.db)
+    .await?;
+    if moved.rows_affected() == 0 {
+        return Err(ApiError::NotFound);
+    }
+    mb::extras::sort(&state.db, id).await?;
+    Ok(Json(serde_json::json!({})))
+}
+
+#[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
 pub enum Action {
     Use {

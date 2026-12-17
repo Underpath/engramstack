@@ -130,7 +130,7 @@ pub async fn tracks(db: &mut PgConnection, release: &Release) -> Result<(), sqlx
             continue;
         }
         let number = medium.position.unwrap_or(index as i32 + 1);
-        for track in &medium.tracks {
+        for track in medium.pregap.iter().chain(&medium.tracks) {
             if track.recording.as_ref().is_some_and(|r| r.video) {
                 continue;
             }
@@ -167,7 +167,7 @@ pub async fn full_release(db: &PgPool, release: &Release) -> Result<(), sqlx::Er
         .await?;
     for (index, medium) in release.media.iter().enumerate() {
         let number = medium.position.unwrap_or(index as i32 + 1);
-        for track in &medium.tracks {
+        for track in medium.pregap.iter().chain(&medium.tracks) {
             sqlx::query(
                 "INSERT INTO mb_tracks \
                    (release_id, medium, position, recording_id, title, length_ms, composers) \

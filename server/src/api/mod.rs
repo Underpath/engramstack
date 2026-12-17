@@ -92,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         .route("/wall", get(browse::wall))
         .route("/search", get(search::search))
         .route("/albums/{id}", get(browse::album))
+        .route("/albums/{id}/files/{file}/extra", post(matching::move_file))
         .route("/matching", get(matching::status))
         .route("/matching/attention", get(matching::attention))
         .route(

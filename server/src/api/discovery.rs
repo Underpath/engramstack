@@ -409,7 +409,7 @@ WITH own AS ( \
     AND ($2::text IS NULL OR m.release_group_id = $2)), \
 mine AS ( \
   SELECT own.group_id, own.album_id, 'files' AS source, f.recording_mbid AS recording_id, f.title \
-  FROM own JOIN files f ON f.album_id = own.album_id \
+  FROM own JOIN files f ON f.album_id = own.album_id AND NOT (f.video AND f.is_extra) \
   UNION ALL \
   SELECT own.group_id, own.album_id, 'release', t.recording_id, t.title \
   FROM own JOIN mb_tracks t ON t.release_id = own.release_id), \

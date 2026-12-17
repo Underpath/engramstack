@@ -2467,3 +2467,67 @@ async fn an_album_can_be_of_a_release_group_when_no_edition_is_the_same() {
     assert!(found["release_group_id"].is_null(), "{found}");
     assert!(app.get(&release, &admin).await["release"]["album_id"].is_null());
 }
+
+#[tokio::test]
+async fn songs_not_on_the_release_are_extras_until_a_person_says_otherwise() {
+    let online = fake::Shared::default();
+    online
+        .lock()
+        .unwrap()
+        .releases
+        .push(fake::release(1, 50, "Owned", "Duo", &["Alpha", "Omega"]));
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    let owned = fake::id(1);
+    album_files(
+        &app.music().join("mine"),
+        "Owned",
+        "Duo",
+        &["Alpha", "Omega", "Something Else"],
+        &[(ItemKey::MusicBrainzReleaseId, &owned)],
+    );
+    let library = app.library(&admin, "mine").await;
+    app.run_jobs().await;
+
+    let extras = |album: &Value| -> Vec<String> {
+        album["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["extra"] == true)
+            .map(|t| t["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let album = app.album_titled(&admin, "Owned").await;
+    assert_eq!(extras(&album), ["Something Else"], "{album}");
+    let release = format!("/api/releases/{}", fake::id(50));
+    assert_eq!(app.get(&release, &admin).await["release"]["partial"], false);
+
+    // Moving it back holds against later scans.
+    let song = album["tracks"][2]["id"].clone();
+    let path = format!("/api/albums/{}/files/{song}/extra", album["id"]);
+    let (status, _, _) = app
+        .call("POST", &path, &admin, Some(json!({"extra": false})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    app.rescan(library, true).await;
+    app.run_jobs().await;
+    let album = app.album_titled(&admin, "Owned").await;
+    assert!(extras(&album).is_empty(), "{album}");
+    assert_eq!(album["tracks"][2]["moved"], true);
+
+    // With the release no longer known, every song is a track.
+    let first = album["tracks"][0]["id"].clone();
+    let path = format!("/api/albums/{}/files/{first}/extra", album["id"]);
+    app.call("POST", &path, &admin, Some(json!({"extra": true})))
+        .await;
+    let path = format!("/api/albums/{}/match", album["id"]);
+    app.call("POST", &path, &admin, Some(json!({"action": "reject"})))
+        .await;
+    let album = app.album_titled(&admin, "Owned").await;
+    assert_eq!(
+        extras(&album),
+        ["Alpha"],
+        "only what a person moved: {album}"
+    );
+}

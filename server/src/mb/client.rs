@@ -130,6 +130,8 @@ pub struct Medium {
     pub track_count: i32,
     #[serde(default)]
     pub tracks: Vec<Track>,
+    /// A hidden track before the first one, which the track count leaves out.
+    pub pregap: Option<Track>,
 }
 
 #[derive(Deserialize)]

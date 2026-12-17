@@ -109,6 +109,7 @@ export function AlbumDetail() {
         </Fragment>
       ))}
       albumArtist={album.artist}
+      albumId={album.missing ? undefined : album.id}
       facts={{
         release,
         year: album.year,

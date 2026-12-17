@@ -77,6 +77,54 @@ struct File {
     release_type: Option<String>,
     compilation: bool,
     image_id: Option<i64>,
+    video: bool,
+    /// Numbered like a track.
+    numbered: bool,
+    /// Tagged as being of an album.
+    tagged: bool,
+}
+
+/// The album folder a video belongs to: one kept in `Album/Videos` is the album's.
+fn video_dir(rel_path: &str) -> &str {
+    let dir = album_dir(rel_path);
+    let last = dir.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    if ["videos", "video", "extras", "bonus"].contains(&last.as_str()) {
+        parent(dir)
+    } else {
+        dir
+    }
+}
+
+/// Puts each video that names no album with the album whose songs are in its folder, and returns
+/// what each of those albums gained, then the videos whose folder holds several albums. A video
+/// in a folder with no songs is grouped like any other track.
+fn place_videos(
+    groups: &mut BTreeMap<String, Vec<File>>,
+    loose: Vec<(String, File)>,
+) -> (HashMap<String, Vec<File>>, Vec<File>) {
+    let mut songs = HashMap::<String, HashSet<String>>::new();
+    for (key, files) in groups.iter() {
+        for file in files.iter().filter(|f| !f.video) {
+            songs
+                .entry(video_dir(&file.rel_path).to_string())
+                .or_default()
+                .insert(key.clone());
+        }
+    }
+    let mut beside = HashMap::<String, Vec<File>>::new();
+    let mut nowhere = Vec::new();
+    for (own, video) in loose {
+        match songs.get(video_dir(&video.rel_path)) {
+            Some(albums) if albums.len() == 1 => {
+                if let Some(album) = albums.iter().next() {
+                    beside.entry(album.clone()).or_default().push(video);
+                }
+            }
+            Some(_) if !video.numbered => nowhere.push(video),
+            _ => groups.entry(own).or_default().push(video),
+        }
+    }
+    (beside, nowhere)
 }
 
 /// Where an album sits and what it is called, to tell whether files are of the same one.
@@ -226,7 +274,8 @@ pub async fn resolve(
 ) -> Result<(), sqlx::Error> {
     let rows = sqlx::query(
         "SELECT id, rel_path, album_key, album_title, album_artist, album_artist_mbid, artist, \
-                year, release_mbid, release_group_mbid, release_type, compilation, image_id \
+                year, release_mbid, release_group_mbid, release_type, compilation, image_id, \
+                video, numbered, tagged \
          FROM files WHERE library_id = $1 AND album_key IS NOT NULL \
          ORDER BY album_key, disc_no NULLS FIRST, track_no NULLS FIRST, rel_path",
     )
@@ -234,6 +283,7 @@ pub async fn resolve(
     .fetch_all(&mut *db)
     .await?;
     let mut groups = BTreeMap::<String, Vec<File>>::new();
+    let mut loose = Vec::new();
     for r in rows {
         let key: String = r.try_get("album_key")?;
         let file = File {
@@ -251,10 +301,18 @@ pub async fn resolve(
             release_type: r.try_get("release_type")?,
             compilation: r.try_get("compilation")?,
             image_id: r.try_get("image_id")?,
+            video: r.try_get("video")?,
+            numbered: r.try_get("numbered")?,
+            tagged: r.try_get("tagged")?,
         };
-        groups.entry(key).or_default().push(file);
+        if file.video && !file.tagged {
+            loose.push((key, file));
+        } else {
+            groups.entry(key).or_default().push(file);
+        }
     }
     fold_untagged(&mut groups);
+    let (beside, nowhere) = place_videos(&mut groups, loose);
     let mut albums_in_dir = HashMap::<String, HashSet<String>>::new();
     for (key, files) in &groups {
         for file in files {
@@ -317,13 +375,31 @@ pub async fn resolve(
         .bind(cover)
         .fetch_one(&mut *db)
         .await?;
-        let ids: Vec<i64> = files.iter().map(|f| f.id).collect();
+        let videos = beside.get(key).map(Vec::as_slice).unwrap_or_default();
+        let ids: Vec<i64> = files.iter().chain(videos).map(|f| f.id).collect();
         sqlx::query("UPDATE files SET album_id = $1 WHERE id = ANY($2)")
             .bind(album_id)
             .bind(&ids)
             .execute(&mut *db)
             .await?;
+        // A video in the album's own group is a track. One found beside it is a track only
+        // when it is numbered like one.
+        let extra: Vec<i64> = videos
+            .iter()
+            .filter(|v| !v.numbered)
+            .map(|v| v.id)
+            .collect();
+        sqlx::query("UPDATE files SET extra = (id = ANY($2)) WHERE id = ANY($1) AND video")
+            .bind(&ids)
+            .bind(&extra)
+            .execute(&mut *db)
+            .await?;
     }
+    let ids: Vec<i64> = nowhere.iter().map(|f| f.id).collect();
+    sqlx::query("UPDATE files SET album_id = NULL, extra = true WHERE id = ANY($1)")
+        .bind(&ids)
+        .execute(&mut *db)
+        .await?;
 
     let keys: Vec<&String> = groups.keys().collect();
     let lost: Vec<i64> = lost_files.iter().copied().collect();
@@ -368,7 +444,37 @@ mod tests {
             release_type: None,
             compilation: false,
             image_id: None,
+            video: false,
+            numbered: false,
+            tagged: true,
         }
+    }
+
+    #[test]
+    fn a_video_goes_with_the_album_in_its_folder() {
+        let video = |path: &str, numbered: bool| File {
+            video: true,
+            numbered,
+            tagged: false,
+            ..file(path, None, None)
+        };
+        let mut groups = BTreeMap::new();
+        groups.insert(
+            "mb:one".to_string(),
+            vec![file("A/01.flac", None, Some("one"))],
+        );
+        let loose = vec![
+            (
+                "t:a".to_string(),
+                video("A/Videos/Sacred (video).mp4", false),
+            ),
+            ("t:b".to_string(), video("B/Live.mp4", false)),
+        ];
+        let (beside, nowhere) = place_videos(&mut groups, loose);
+        assert_eq!(beside["mb:one"].len(), 1);
+        assert!(nowhere.is_empty());
+        // A folder of videos alone is an album of its own.
+        assert_eq!(keys(&groups), [("mb:one", 1), ("t:b", 1)]);
     }
 
     fn keys(groups: &BTreeMap<String, Vec<File>>) -> Vec<(&str, usize)> {
