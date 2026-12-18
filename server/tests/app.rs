@@ -1793,6 +1793,14 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         // A clean edit: the same songs as other recordings, which is nothing to upgrade to.
         o.releases
             .push(fake::release(3, 50, "Owned", "Duo", &["A", "b!"]));
+        // A remaster with one more song: only that song is new, whatever the notes on the others.
+        o.releases.push(fake::release(
+            7,
+            50,
+            "Owned",
+            "Duo",
+            &["a (Remastered)", "b [2022 Remaster]", "c"],
+        ));
         // A recording the files carry, though the matched release lists another.
         o.releases
             .push(fake::release(5, 50, "Owned", "Duo", &["a / hidden track"]));
@@ -1832,14 +1840,14 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
     let detail = app
         .get(&format!("/api/releases/{}", fake::id(50)), &admin)
         .await;
-    assert_eq!(detail["upgrades"].as_array().unwrap().len(), 1, "{detail}");
+    assert_eq!(detail["upgrades"].as_array().unwrap().len(), 2, "{detail}");
+    assert_eq!(detail["upgrades"][0]["more"], 2);
     assert_eq!(detail["upgrades"][0]["tracks"], json!(["Bonus", "b"]));
+    assert_eq!(detail["upgrades"][1]["more"], 1);
+    assert_eq!(detail["upgrades"][1]["tracks"], json!(["c"]));
     let upgradable = app.get("/api/releases/upgrades", &admin).await;
     assert_eq!(titles(&upgradable), ["Owned"]);
-    assert_eq!(
-        upgradable[0]["editions"][0]["tracks"],
-        json!(["Bonus", "b"])
-    );
+    assert_eq!(upgradable[0]["editions"][0]["more"], 2);
     assert!(
         !upgradable[0]["buy"].as_array().unwrap().is_empty(),
         "{upgradable}"
@@ -1859,7 +1867,7 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
             .as_array()
             .unwrap()
             .len(),
-        1
+        2
     );
 
     // Store links are there without wishing for anything.
@@ -2433,11 +2441,8 @@ async fn an_album_can_be_of_a_release_group_when_no_edition_is_the_same() {
     let detail = app.get(&release, &admin).await;
     assert_eq!(detail["release"]["album_id"], album["id"], "{detail}");
     assert_eq!(detail["release"]["partial"], false);
-    assert_eq!(
-        detail["upgrades"][0]["tracks"],
-        json!(["Bonus"]),
-        "{detail}"
-    );
+    assert_eq!(detail["upgrades"][0]["more"], 1, "{detail}");
+    assert_eq!(detail["upgrades"][0]["tracks"], json!(["Bonus"]));
     let shown = app
         .get(&format!("/api/albums/{}", album["id"]), &admin)
         .await;

@@ -423,6 +423,9 @@ form.note > label { width: min(100%, 420px); }
 /* Long addresses get the full measure. */
 form > label.address, label.address { width: 100%; }
 
+.added { margin: 0 0 6px; padding: 0; list-style: none; font-size: 0.875rem; }
+.added li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
+.added li::before { content: '+'; color: var(--spot); font-weight: 700; }
 /* Stores, fuller editions, cover choices and the collection's further filters. */
 .buy { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .covers { max-width: 900px; margin-top: 28px; }
@@ -530,9 +533,6 @@ summary.side-row { padding: 0; list-style: none; cursor: pointer; }
 summary.side-row::-webkit-details-marker { display: none; }
 summary.side-row .glyph:last-child { color: var(--quiet); }
 details[open] > summary.side-row .glyph:last-child { rotate: 180deg; }
-.added { margin: 0 0 6px; padding: 0; list-style: none; font-size: 0.875rem; }
-.added li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
-.added li::before { content: '+'; color: var(--spot); font-weight: 700; }
 
 /* The page's controls are the same glass as the boxes; only actions are filled. */
 .pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; color: var(--ink); background: var(--panel); backdrop-filter: blur(24px); border: 1px solid var(--rule); border-radius: 10px; font-weight: 600; text-shadow: none; }

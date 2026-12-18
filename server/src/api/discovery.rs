@@ -370,16 +370,18 @@ pub async fn wishlist(user: User, State(state): State<AppState>) -> ApiResult<Js
     Ok(Json(list))
 }
 
-/// An official edition with recordings that nothing a person owns has.
+/// An official edition with more tracks than a person has.
 #[derive(Serialize)]
 pub struct Upgrade {
-    /// The first edition with this set of extra recordings.
     release_id: String,
     title: String,
     date: Option<String>,
     country: Option<String>,
     format: Option<String>,
     disambiguation: Option<String>,
+    /// How many more tracks it has than the person's copy.
+    more: i64,
+    /// The tracks that are new to the person, by name.
     tracks: Vec<String>,
 }
 
@@ -392,21 +394,40 @@ struct Extra {
     country: Option<String>,
     format: Option<String>,
     disambiguation: Option<String>,
-    recordings: Vec<String>,
+    more: i64,
     tracks: Vec<String>,
 }
 
-/// A track is extra when nothing owned is that recording, and the edition has more tracks of its
-/// name than the person does. The second rule keeps clean edits and re-issued recordings of the
-/// same songs from counting. The files are asked as well as the matched release, because they
-/// often carry different recording IDs.
-const EXTRAS: &str = "\
+/// A track title reduced to its letters and digits, without a "(Remastered)" style note, so a
+/// remaster's "Song (Remastered)" is the same name as "Song".
+macro_rules! track_name {
+    ($col:literal) => {
+        concat!(
+            "regexp_replace(regexp_replace(lower(",
+            $col,
+            "), '[[:space:]]*([(]|[[])[^])]*remaster[^])]*([)]|[]])\
+             |[[:space:]]+-[[:space:]]+[^-]*remaster.*$', '', 'g'), '[^[:alnum:]]+', '', 'g')"
+        )
+    };
+}
+
+/// An edition is an upgrade when it has more tracks than the person's own copy: whichever is
+/// larger of their files and the release they matched. Which of its tracks are new is worked out
+/// apart, as a list to show: a track is new when nothing owned is that recording, and the edition
+/// has more tracks of its name than the person does, remaster notes ignored. The files are asked
+/// as well as the matched release, because they often carry different recording IDs.
+const EXTRAS: &str = concat!("\
 WITH own AS ( \
   SELECT a.id AS album_id, m.release_group_id AS group_id, m.release_id \
   FROM albums a JOIN album_matches m ON m.album_id = a.id \
   WHERE a.library_id IN (SELECT library_id FROM library_members WHERE user_id = $1) \
     AND a.missing_since IS NULL AND m.release_group_id IS NOT NULL \
     AND ($2::text IS NULL OR m.release_group_id = $2)), \
+owned AS ( \
+  SELECT group_id, max(greatest( \
+    (SELECT count(*) FROM files f WHERE f.album_id = own.album_id AND NOT (f.video AND f.is_extra)), \
+    (SELECT count(*) FROM mb_tracks t WHERE t.release_id = own.release_id))) AS n \
+  FROM own GROUP BY group_id), \
 mine AS ( \
   SELECT own.group_id, own.album_id, 'files' AS source, f.recording_mbid AS recording_id, f.title \
   FROM own JOIN files f ON f.album_id = own.album_id AND NOT (f.video AND f.is_extra) \
@@ -416,31 +437,34 @@ mine AS ( \
 have AS (SELECT DISTINCT group_id, recording_id FROM mine WHERE recording_id IS NOT NULL), \
 named AS ( \
   SELECT group_id, name, max(n) AS n FROM ( \
-    SELECT group_id, regexp_replace(lower(title), '[^[:alnum:]]+', '', 'g') AS name, count(*) AS n \
+    SELECT group_id, ", track_name!("title"), " AS name, count(*) AS n \
     FROM mine WHERE title IS NOT NULL GROUP BY group_id, album_id, source, 2) c \
   GROUP BY group_id, name), \
 listed AS ( \
   SELECT r.release_group_id AS group_id, r.id AS release_id, r.title, r.date, r.country, \
          r.format, r.disambiguation, t.medium, t.position, t.recording_id, t.title AS track, \
-         regexp_replace(lower(t.title), '[^[:alnum:]]+', '', 'g') AS name, \
-         h.recording_id IS NOT NULL AS had \
+         ", track_name!("t.title"), " AS name, \
+         h.recording_id IS NOT NULL AS had, \
+         count(*) OVER (PARTITION BY r.id) AS total \
   FROM mb_releases r JOIN mb_tracks t ON t.release_id = r.id \
     LEFT JOIN have h ON h.group_id = r.release_group_id AND h.recording_id = t.recording_id \
-  WHERE r.release_group_id IN (SELECT group_id FROM own) AND r.status = 'Official' \
-    AND t.recording_id IS NOT NULL), \
+  WHERE r.release_group_id IN (SELECT group_id FROM own) AND r.status = 'Official'), \
 ranked AS ( \
   SELECT listed.*, row_number() OVER ( \
     PARTITION BY release_id, name ORDER BY had DESC, medium, position) AS nth \
   FROM listed) \
 SELECT x.group_id, x.release_id, x.title, x.date, x.country, x.format, x.disambiguation, \
-       array_agg(x.recording_id ORDER BY x.recording_id) AS recordings, \
-       array_agg(x.track ORDER BY x.medium, x.position) AS tracks \
-FROM ranked x LEFT JOIN named n ON n.group_id = x.group_id AND n.name = x.name \
-WHERE NOT x.had AND x.nth > coalesce(n.n, 0) \
-GROUP BY x.group_id, x.release_id, x.title, x.date, x.country, x.format, x.disambiguation \
-ORDER BY x.group_id, count(*) DESC, x.date NULLS LAST, x.release_id";
+       x.total - o.n AS more, \
+       coalesce(array_agg(x.track ORDER BY x.medium, x.position) \
+         FILTER (WHERE NOT x.had AND x.nth > coalesce(n.n, 0)), ARRAY[]::text[]) AS tracks \
+FROM ranked x JOIN owned o ON o.group_id = x.group_id \
+  LEFT JOIN named n ON n.group_id = x.group_id AND n.name = x.name \
+WHERE x.total > o.n \
+GROUP BY x.group_id, x.release_id, x.title, x.date, x.country, x.format, x.disambiguation, \
+         x.total, o.n \
+ORDER BY x.group_id, more DESC, x.date NULLS LAST, x.release_id");
 
-/// Upgrades by release group, one entry per distinct set of extra recordings.
+/// Upgrades by release group, the edition that adds most first.
 async fn upgrades(
     state: &AppState,
     user_id: i64,
@@ -455,7 +479,8 @@ async fn upgrades(
     let mut seen = HashSet::new();
     for row in rows {
         let list = out.entry(row.group_id.clone()).or_default();
-        if seen.insert((row.group_id, row.recordings)) {
+        // Editions that add the same tracks are one suggestion.
+        if seen.insert((row.group_id, row.more, row.tracks.clone())) {
             list.push(Upgrade {
                 release_id: row.release_id,
                 title: row.title,
@@ -463,6 +488,7 @@ async fn upgrades(
                 country: row.country,
                 format: row.format,
                 disambiguation: row.disambiguation,
+                more: row.more,
                 tracks: row.tracks,
             });
         }
@@ -499,7 +525,7 @@ pub async fn upgradable(
             release,
         })
         .collect();
-    let gain = |u: &Upgradable| u.editions.first().map_or(0, |e| e.tracks.len());
+    let gain = |u: &Upgradable| u.editions.first().map_or(0, |e| e.more);
     list.sort_by(|a, b| {
         gain(b).cmp(&gain(a)).then_with(|| {
             (&a.release.artist, &a.release.date).cmp(&(&b.release.artist, &b.release.date))

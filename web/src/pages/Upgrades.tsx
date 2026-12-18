@@ -20,7 +20,7 @@ const sorts = [
 ] as const
 
 const names = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
-const gain = (u: Upgradable) => u.editions[0]?.tracks.length ?? 0
+const gain = (u: Upgradable) => u.editions[0]?.more ?? 0
 const byArtist = (a: Upgradable, b: Upgradable) =>
   names.compare(a.artist_sort, b.artist_sort) ||
   (a.date ?? '9999').localeCompare(b.date ?? '9999') ||
@@ -156,9 +156,9 @@ function Upgrade({
           <p className="wish-fact gain">
             <Glyph name="more" />
             {album ? (
-              <Link {...album}>{plural(best.tracks.length, 'track')}</Link>
+              <Link {...album}>{plural(best.more, 'track')}</Link>
             ) : (
-              plural(best.tracks.length, 'track')
+              plural(best.more, 'track')
             )}
           </p>
         </div>

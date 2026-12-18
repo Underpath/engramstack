@@ -190,6 +190,7 @@ export type Upgrade = {
   country: string | null
   format: string | null
   disambiguation: string | null
+  more: number
   tracks: string[]
 }
 export type Upgradable = Release & { editions: Upgrade[] }

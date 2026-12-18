@@ -24,18 +24,20 @@ function Editions({ upgrades }: { upgrades: Upgrade[] }) {
               {facts(u) || u.title}
             </a>
             <small>
-              {[`${plural(u.tracks.length, 'more track')} than yours`, u.disambiguation]
+              {[`${plural(u.more, 'more track')} than yours`, u.disambiguation]
                 .filter(Boolean)
                 .join(', ')}
             </small>
-            <details>
-              <summary>What you’d get</summary>
-              <ol className="added">
-                {u.tracks.map((track, i) => (
-                  <li key={i}>{track}</li>
-                ))}
-              </ol>
-            </details>
+            {u.tracks.length > 0 && (
+              <details>
+                <summary>What you’d get</summary>
+                <ol className="added">
+                  {u.tracks.map((track, i) => (
+                    <li key={i}>{track}</li>
+                  ))}
+                </ol>
+              </details>
+            )}
           </li>
         ))}
       </ul>
