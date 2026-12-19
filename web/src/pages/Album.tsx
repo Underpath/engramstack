@@ -33,12 +33,7 @@ function Editions({ upgrades }: { upgrades: Upgrade[] }) {
                 <summary>What you’d get</summary>
                 <ol className="added">
                   {u.tracks.map((track, i) => (
-                    <li key={i}>
-                      <span>
-                        {track.title}
-                        {track.note && <small> ({track.note})</small>}
-                      </span>
-                    </li>
+                    <li key={i}>{track.note ? `${track.title} (${track.note})` : track.title}</li>
                   ))}
                 </ol>
               </details>

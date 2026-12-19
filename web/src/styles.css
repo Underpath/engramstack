@@ -426,7 +426,6 @@ form > label.address, label.address { width: 100%; }
 .added { margin: 0 0 6px; padding: 0; list-style: none; font-size: 0.875rem; }
 .added li { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--rule); overflow-wrap: anywhere; }
 .added li::before { content: '+'; color: var(--spot); font-weight: 700; }
-.added small { color: var(--quiet); font-size: inherit; }
 /* Stores, fuller editions, cover choices and the collection's further filters. */
 .buy { display: flex; flex-wrap: wrap; gap: 4px 20px; }
 .covers { max-width: 900px; margin-top: 28px; }
