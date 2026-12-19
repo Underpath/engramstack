@@ -381,8 +381,24 @@ pub struct Upgrade {
     disambiguation: Option<String>,
     /// How many more tracks it has than the person's copy.
     more: i64,
-    /// The tracks that are new to the person, by name.
-    tracks: Vec<String>,
+    /// The tracks that are new to the person.
+    tracks: Vec<NewTrack>,
+}
+
+#[derive(Serialize, PartialEq, Eq, Hash, Clone)]
+pub struct NewTrack {
+    title: String,
+    /// What kind of version it is, such as "live", where MusicBrainz says and the title does not.
+    note: Option<String>,
+}
+
+/// Whether a title already says what a note does, in brackets or after a dash.
+fn says(title: &str, note: &str) -> bool {
+    let title = title.to_lowercase();
+    let note = note.to_lowercase();
+    let word = note.split(|c: char| !c.is_alphanumeric()).find(|w| !w.is_empty());
+    let from = title.find(['(', '[']).or_else(|| title.find(" - "));
+    matches!((from, word), (Some(from), Some(word)) if title[from..].contains(word))
 }
 
 #[derive(FromRow)]
@@ -396,6 +412,8 @@ struct Extra {
     disambiguation: Option<String>,
     more: i64,
     tracks: Vec<String>,
+    /// One for each track, empty where there is none.
+    notes: Vec<String>,
 }
 
 /// A track title reduced to its letters and digits, without a "(Remastered)" style note, so a
@@ -443,6 +461,9 @@ named AS ( \
 listed AS ( \
   SELECT r.release_group_id AS group_id, r.id AS release_id, r.title, r.date, r.country, \
          r.format, r.disambiguation, t.medium, t.position, t.recording_id, t.title AS track, \
+         btrim(regexp_replace(btrim(regexp_replace(coalesce(t.note, ''), \
+           ',?[[:space:]]*\\m(19|20)[0-9][0-9](-[0-9][0-9]){0,2}\\M', '', 'g'), ' ,:;-–'), \
+           '[,:].*$', ''), ' ;-–') AS note, \
          ", track_name!("t.title"), " AS name, \
          h.recording_id IS NOT NULL AS had, \
          count(*) OVER (PARTITION BY r.id) AS total \
@@ -456,7 +477,9 @@ ranked AS ( \
 SELECT x.group_id, x.release_id, x.title, x.date, x.country, x.format, x.disambiguation, \
        x.total - o.n AS more, \
        coalesce(array_agg(x.track ORDER BY x.medium, x.position) \
-         FILTER (WHERE NOT x.had AND x.nth > coalesce(n.n, 0)), ARRAY[]::text[]) AS tracks \
+         FILTER (WHERE NOT x.had AND x.nth > coalesce(n.n, 0)), ARRAY[]::text[]) AS tracks, \
+       coalesce(array_agg(x.note ORDER BY x.medium, x.position) \
+         FILTER (WHERE NOT x.had AND x.nth > coalesce(n.n, 0)), ARRAY[]::text[]) AS notes \
 FROM ranked x JOIN owned o ON o.group_id = x.group_id \
   LEFT JOIN named n ON n.group_id = x.group_id AND n.name = x.name \
 WHERE x.total > o.n \
@@ -478,9 +501,18 @@ async fn upgrades(
     let mut out: HashMap<String, Vec<Upgrade>> = HashMap::new();
     let mut seen = HashSet::new();
     for row in rows {
+        let tracks: Vec<NewTrack> = row
+            .tracks
+            .into_iter()
+            .zip(row.notes)
+            .map(|(title, note)| NewTrack {
+                note: Some(note).filter(|n| !n.is_empty() && !says(&title, n)),
+                title,
+            })
+            .collect();
         let list = out.entry(row.group_id.clone()).or_default();
         // Editions that add the same tracks are one suggestion.
-        if seen.insert((row.group_id, row.more, row.tracks.clone())) {
+        if seen.insert((row.group_id, row.more, tracks.clone())) {
             list.push(Upgrade {
                 release_id: row.release_id,
                 title: row.title,
@@ -489,7 +521,7 @@ async fn upgrades(
                 format: row.format,
                 disambiguation: row.disambiguation,
                 more: row.more,
-                tracks: row.tracks,
+                tracks,
             });
         }
     }

@@ -2,7 +2,7 @@
 
 use sqlx::{PgConnection, PgPool};
 
-use super::client::{Release, ReleaseGroup, credit_name};
+use super::client::{Recording, Release, ReleaseGroup, credit_name};
 use crate::scan::{albums::name_key, tags::clean};
 
 fn text(s: &str) -> String {
@@ -111,8 +111,14 @@ pub async fn edition(
     Ok(())
 }
 
+fn note(recording: Option<&Recording>) -> Option<String> {
+    recording
+        .and_then(|r| r.disambiguation.as_deref())
+        .and_then(clean)
+}
+
 /// Stores an edition's tracks. Those already stored by a full lookup, which also knows the
-/// composers, are left alone. Video discs are not music anyone could be missing.
+/// composers, only gain the recordings' notes. Video discs are not music anyone could be missing.
 pub async fn tracks(db: &mut PgConnection, release: &Release) -> Result<(), sqlx::Error> {
     let known: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM mb_tracks WHERE release_id = $1)")
@@ -120,6 +126,21 @@ pub async fn tracks(db: &mut PgConnection, release: &Release) -> Result<(), sqlx
             .fetch_one(&mut *db)
             .await?;
     if known {
+        for (index, medium) in release.media.iter().enumerate() {
+            let number = medium.position.unwrap_or(index as i32 + 1);
+            for track in medium.pregap.iter().chain(&medium.tracks) {
+                sqlx::query(
+                    "UPDATE mb_tracks SET note = $4 \
+                     WHERE release_id = $1 AND medium = $2 AND position = $3",
+                )
+                .bind(&release.id)
+                .bind(number)
+                .bind(track.position)
+                .bind(note(track.recording.as_ref()))
+                .execute(&mut *db)
+                .await?;
+            }
+        }
         return Ok(());
     }
     for (index, medium) in release.media.iter().enumerate() {
@@ -136,8 +157,8 @@ pub async fn tracks(db: &mut PgConnection, release: &Release) -> Result<(), sqlx
             }
             sqlx::query(
                 "INSERT INTO mb_tracks \
-                   (release_id, medium, position, recording_id, title, length_ms) \
-                 VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
+                   (release_id, medium, position, recording_id, title, length_ms, note) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
             )
             .bind(&release.id)
             .bind(number)
@@ -145,6 +166,7 @@ pub async fn tracks(db: &mut PgConnection, release: &Release) -> Result<(), sqlx
             .bind(track.recording.as_ref().map(|r| r.id.as_str()))
             .bind(text(&track.title))
             .bind(track.length)
+            .bind(note(track.recording.as_ref()))
             .execute(&mut *db)
             .await?;
         }
@@ -170,8 +192,8 @@ pub async fn full_release(db: &PgPool, release: &Release) -> Result<(), sqlx::Er
         for track in medium.pregap.iter().chain(&medium.tracks) {
             sqlx::query(
                 "INSERT INTO mb_tracks \
-                   (release_id, medium, position, recording_id, title, length_ms, composers) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING",
+                   (release_id, medium, position, recording_id, title, length_ms, composers, note) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING",
             )
             .bind(&release.id)
             .bind(number)
@@ -186,6 +208,7 @@ pub async fn full_release(db: &PgPool, release: &Release) -> Result<(), sqlx::Er
                     .and_then(|r| r.composers())
                     .and_then(|c| clean(&c)),
             )
+            .bind(note(track.recording.as_ref()))
             .execute(&mut *tx)
             .await?;
         }

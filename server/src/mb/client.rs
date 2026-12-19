@@ -91,6 +91,8 @@ pub struct Recording {
     #[serde(default)]
     pub video: bool,
     pub id: String,
+    /// What tells this recording from others of the same song, such as "live" or "demo".
+    pub disambiguation: Option<String>,
     #[serde(default)]
     pub relations: Vec<Relation>,
 }

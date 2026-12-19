@@ -1787,6 +1787,7 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         for i in 0..2 {
             deluxe["media"][0]["tracks"][i]["recording"]["id"] = json!(fake::id(100 + i as u32));
         }
+        deluxe["media"][0]["tracks"][2]["recording"]["disambiguation"] = json!("live, 2013: New York City, NY, USA");
         deluxe["relations"] = json!([{"type": "purchase for download",
             "url": {"resource": "https://duo.bandcamp.com/album/owned-deluxe"}}]);
         o.releases.push(deluxe);
@@ -1842,9 +1843,9 @@ async fn buying_owning_by_hand_upgrades_and_covers() {
         .await;
     assert_eq!(detail["upgrades"].as_array().unwrap().len(), 2, "{detail}");
     assert_eq!(detail["upgrades"][0]["more"], 2);
-    assert_eq!(detail["upgrades"][0]["tracks"], json!(["Bonus", "b"]));
+    assert_eq!(detail["upgrades"][0]["tracks"], json!([{"title": "Bonus", "note": "live"}, {"title": "b", "note": null}]));
     assert_eq!(detail["upgrades"][1]["more"], 1);
-    assert_eq!(detail["upgrades"][1]["tracks"], json!(["c"]));
+    assert_eq!(detail["upgrades"][1]["tracks"], json!([{"title": "c", "note": null}]));
     let upgradable = app.get("/api/releases/upgrades", &admin).await;
     assert_eq!(titles(&upgradable), ["Owned"]);
     assert_eq!(upgradable[0]["editions"][0]["more"], 2);
@@ -2442,7 +2443,7 @@ async fn an_album_can_be_of_a_release_group_when_no_edition_is_the_same() {
     assert_eq!(detail["release"]["album_id"], album["id"], "{detail}");
     assert_eq!(detail["release"]["partial"], false);
     assert_eq!(detail["upgrades"][0]["more"], 1, "{detail}");
-    assert_eq!(detail["upgrades"][0]["tracks"], json!(["Bonus"]));
+    assert_eq!(detail["upgrades"][0]["tracks"], json!([{"title": "Bonus", "note": null}]));
     let shown = app
         .get(&format!("/api/albums/{}", album["id"]), &admin)
         .await;

@@ -191,7 +191,7 @@ export type Upgrade = {
   format: string | null
   disambiguation: string | null
   more: number
-  tracks: string[]
+  tracks: { title: string; note: string | null }[]
 }
 export type Upgradable = Release & { editions: Upgrade[] }
 export type NewReleases = { releases: Release[]; upcoming: Release[] }
