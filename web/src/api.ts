@@ -229,6 +229,8 @@ export type ArtistAbout = {
   release_count: number | null
   /** Still fetching from MusicBrainz, and not all the releases are here yet. */
   fetching: boolean
+  /** Being read again from MusicBrainz right now. */
+  refreshing: boolean
   tracked: boolean
   /** Added by name, rather than only found in a library. */
   added: boolean

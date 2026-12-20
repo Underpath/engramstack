@@ -75,6 +75,21 @@ impl Overrides {
         }
         self
     }
+
+    /// Only what differs from the usual settings, so that a switch put back leaves no trace.
+    pub fn differing(mut self, usual: &Prefs) -> Self {
+        let same = |a: &[String], b: &[String]| {
+            a.iter().all(|v| b.contains(v)) && b.iter().all(|v| a.contains(v))
+        };
+        self.types = self.types.filter(|v| !same(v, &usual.types));
+        self.extras = self.extras.filter(|v| !same(v, &usual.extras));
+        self.studio = self.studio.filter(|v| *v != usual.studio);
+        self.live = self.live.filter(|v| *v != usual.live);
+        self.follow = self.follow.filter(|v| *v != usual.follow);
+        self.notify = self.notify.filter(|v| *v != usual.notify);
+        self.upgrades = self.upgrades.filter(|v| *v != usual.upgrades);
+        self
+    }
 }
 
 impl Prefs {

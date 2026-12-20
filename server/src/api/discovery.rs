@@ -934,6 +934,8 @@ struct About {
     release_count: Option<i32>,
     /// Whether the releases are still being fetched from MusicBrainz, and not all are here yet.
     fetching: bool,
+    /// Whether this artist's details are being read again right now, at somebody's asking.
+    refreshing: bool,
     /// False for "Various Artists", which cannot be followed.
     tracked: bool,
     /// Added by name, rather than only found in a library.
@@ -971,6 +973,10 @@ async fn about(state: &AppState, user: &User, id: i64) -> ApiResult<About> {
                                              WHERE x.artist_id = a.id), false) \
                  AND EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'artist' \
                              AND j.ref = a.id::text)) AS fetching, \
+                (EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'artist' AND j.ref = a.id::text \
+                         AND j.priority = 0) \
+                 OR (a.portrait_checked_at IS NULL AND EXISTS (SELECT 1 FROM jobs j \
+                     WHERE j.kind = 'portrait' AND j.ref = a.id::text))) AS refreshing, \
                 u.since IS NOT NULL AS tracked, \
                 coalesce(u.added, false) AS added, \
                 a.portrait_id, a.portrait_credit, a.portrait_page, \
@@ -1052,7 +1058,7 @@ pub async fn artist(
         list.truncate(MATCHES);
     }
     want_covers(&state, &mut list).await?;
-    let overrides = artist.settings.0.clone();
+    let overrides = artist.settings.0.clone().differing(&person.prefs);
     let urls: Vec<String> = artist.links.0.iter().map(|l| l.url.clone()).collect();
     let buy = stores::links(&[], &urls, &artist.name, "");
     Ok(Json(ArtistPage {
@@ -1065,6 +1071,18 @@ pub async fn artist(
         older,
         page_size: PAGE,
     }))
+}
+
+pub async fn refresh_artist(
+    user: User,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Empty {
+    if about(&state, &user, id).await?.mbid.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    mb::refresh_artist(&state, id).await?;
+    done()
 }
 
 pub async fn save_artist_preferences(
@@ -1092,7 +1110,7 @@ pub async fn save_artist_preferences(
     )
     .bind(user.id)
     .bind(id)
-    .bind(Stored(body.tidy()))
+    .bind(Stored(body.tidy().differing(&person.prefs)))
     .bind(follows && !followed)
     .execute(&state.db)
     .await?;

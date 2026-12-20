@@ -411,7 +411,7 @@ form.note > label { width: min(100%, 420px); }
 .artist-prefs > fieldset + fieldset { border-top: 1px solid var(--rule); padding-top: 12px; }
 .artist-prefs legend { float: left; width: 100%; }
 .artist-prefs legend + * { clear: left; }
-.artist-prefs > button { justify-self: start; }
+.artist-prefs p { margin: 0 0 8px; }
 /* One switch to a line. */
 .artist-prefs fieldset label.switch { display: flex; width: 100%; }
 @media (max-width: 640px) {

@@ -2098,6 +2098,26 @@ async fn an_artist_can_be_added_by_name_and_removed() {
         .await;
     assert_eq!(waiting["artist"]["fetching"], false, "{waiting}");
     app.run_jobs().await;
+    let artist = format!("/api/artists/{}", added["id"]);
+    // A switch put back to how it usually is leaves nothing particular to the artist.
+    let preferences = format!("{artist}/preferences");
+    for (live, own) in [(true, json!({"live": true})), (false, json!({}))] {
+        app.call("PUT", &preferences, &admin, Some(json!({"live": live})))
+            .await;
+        assert_eq!(app.get(&artist, &admin).await["overrides"], own);
+    }
+    // Asking again reads them at once, however recently they were read.
+    let before = app.get(&artist, &admin).await["artist"].clone();
+    assert_eq!(before["refreshing"], false, "{before}");
+    let (status, value, _) = app
+        .call("POST", &format!("{artist}/refresh"), &admin, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(app.get(&artist, &admin).await["artist"]["refreshing"], true);
+    app.run_jobs().await;
+    let after = app.get(&artist, &admin).await["artist"].clone();
+    assert_eq!(after["refreshing"], false, "{after}");
+    assert_ne!(after["fetched_at"], before["fetched_at"]);
     // A scan clears out artists with no albums, but not ones asked for.
     app.rescan(library, true).await;
     let list = app.get("/api/artists", &admin).await;

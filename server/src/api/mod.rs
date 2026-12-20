@@ -106,6 +106,7 @@ pub fn router(state: AppState) -> Router {
             "/artists/{id}",
             get(discovery::artist).delete(artists::remove),
         )
+        .route("/artists/{id}/refresh", post(discovery::refresh_artist))
         .route(
             "/artists/{id}/preferences",
             put(discovery::save_artist_preferences),

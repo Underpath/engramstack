@@ -192,6 +192,28 @@ pub async fn want_covers(state: &AppState, groups: &[String]) -> Result<(), sqlx
     Ok(())
 }
 
+/// Reads an artist again from the start because someone asked: their details, every release and
+/// their photo, however recently those were read.
+pub async fn refresh_artist(state: &AppState, id: i64) -> Result<(), sqlx::Error> {
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE artists SET full_at = NULL, portrait_checked_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO jobs (kind, ref, priority) VALUES ('artist', $1::text, $2) \
+         ON CONFLICT (kind, ref) DO UPDATE SET priority = excluded.priority, run_after = now(), \
+           attempts = 0, last_error = NULL, rev = jobs.rev + 1",
+    )
+    .bind(id)
+    .bind(URGENT)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    state.mb_wake.notify_one();
+    Ok(())
+}
+
 /// Asks for an artist someone is waiting to see, ahead of the background work.
 pub async fn want_artist(state: &AppState, id: i64) -> Result<(), sqlx::Error> {
     let added = sqlx::query(

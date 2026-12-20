@@ -184,6 +184,43 @@ function Follow({ page }: { page: ArtistPageData }) {
   )
 }
 
+const ago = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+
+/** "2 days ago", in the largest unit that has passed. */
+function since(at: string) {
+  const minutes = Math.floor((Date.now() - new Date(at).getTime()) / 60_000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return ago.format(-minutes, 'minute')
+  if (minutes < 60 * 24) return ago.format(-Math.floor(minutes / 60), 'hour')
+  return ago.format(-Math.floor(minutes / (60 * 24)), 'day')
+}
+
+/** When the artist was last read from MusicBrainz, and a way to read them again now. */
+function Metadata({ artist }: { artist: ArtistAbout }) {
+  const client = useQueryClient()
+  const refresh = useMutation({
+    mutationFn: () => api(`/artists/${artist.id}/refresh`, 'POST'),
+    onSuccess: () => client.invalidateQueries({ queryKey: ['artist'] }),
+  })
+  const busy = refresh.isPending || artist.refreshing
+  return (
+    <fieldset>
+      <legend>Metadata</legend>
+      <p className="quiet">
+        {busy
+          ? 'Updating from MusicBrainz…'
+          : artist.fetched_at
+            ? `Last updated ${since(artist.fetched_at)}`
+            : 'Not updated yet'}
+      </p>
+      <button type="button" disabled={busy} onClick={() => refresh.mutate()}>
+        {busy ? 'Refreshing' : 'Refresh now'}
+      </button>
+      <ErrorNote error={refresh.error} />
+    </fieldset>
+  )
+}
+
 function ArtistSettings({ page }: { page: ArtistPageData }) {
   const save = useArtistPrefs(page.artist.id)
   const own = Object.keys(page.overrides).length > 0
@@ -196,10 +233,14 @@ function ArtistSettings({ page }: { page: ArtistPageData }) {
           onChange={(patch) => save.mutate({ ...page.overrides, ...patch })}
           followShown
         />
+        {page.artist.mbid && <Metadata artist={page.artist} />}
         {own && (
-          <button disabled={save.isPending} onClick={() => save.mutate({})}>
-            Use my usual settings
-          </button>
+          <fieldset>
+            <legend>Reset settings</legend>
+            <button type="button" disabled={save.isPending} onClick={() => save.mutate({})}>
+              Change to my default settings
+            </button>
+          </fieldset>
         )}
         <ErrorNote error={save.error} />
       </div>
@@ -252,6 +293,7 @@ export function ArtistPage(): ReactNode {
       const data = q.state.data
       // The discography is fetched in the background the first time.
       if (data?.artist.tracked && data.artist.mbid && !data.artist.fetched_at) return 4000
+      if (data?.artist.refreshing) return 4000
       if (data?.artist.fetching) return 8000
       return whileCoversPend(data?.releases)
     },
