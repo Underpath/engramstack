@@ -2092,6 +2092,11 @@ async fn an_artist_can_be_added_by_name_and_removed() {
     let body = Some(json!({"mbid": mbid}));
     let (status, added, _) = app.call("POST", "/api/artists", &admin, body).await;
     assert_eq!(status, StatusCode::OK, "{added}");
+    // Their page opens before MusicBrainz has been asked how much they released.
+    let waiting = app
+        .get(&format!("/api/artists/{}", added["id"]), &admin)
+        .await;
+    assert_eq!(waiting["artist"]["fetching"], false, "{waiting}");
     app.run_jobs().await;
     // A scan clears out artists with no albums, but not ones asked for.
     app.rescan(library, true).await;

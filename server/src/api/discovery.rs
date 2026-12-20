@@ -967,8 +967,8 @@ async fn about(state: &AppState, user: &User, id: i64) -> ApiResult<About> {
     sqlx::query_as(
         "SELECT a.id, a.name, a.mbid, a.kind, a.country, a.began, a.ended, a.disbanded, a.links, \
                 a.fetched_at, a.release_count, \
-                (a.release_count > (SELECT count(*) FROM artist_release_groups x \
-                                    WHERE x.artist_id = a.id) \
+                (coalesce(a.release_count > (SELECT count(*) FROM artist_release_groups x \
+                                             WHERE x.artist_id = a.id), false) \
                  AND EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'artist' \
                              AND j.ref = a.id::text)) AS fetching, \
                 u.since IS NOT NULL AS tracked, \
