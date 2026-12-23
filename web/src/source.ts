@@ -8,7 +8,7 @@ export type Source =
   | { list: 'new'; text: string }
   /** An artist's albums in the collection, or their releases that are not in it. */
   | { list: 'artist'; artist: number; name: string; owned: boolean }
-  | { list: 'artists'; text: string }
+  | { list: 'artists'; text: string; show?: string }
 
 declare module '@tanstack/react-router' {
   // Kept with the history entry, so it survives a reload and going back.

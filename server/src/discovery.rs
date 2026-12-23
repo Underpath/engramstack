@@ -92,6 +92,19 @@ impl Overrides {
     }
 }
 
+impl Overrides {
+    /// As `differing`, except that for an artist set aside, following is kept when it is on: it
+    /// is the one way to say that the artist is still followed.
+    pub fn differing_aside(self, usual: &Prefs, aside: bool) -> Self {
+        let follow = self.follow;
+        let mut out = self.differing(usual);
+        if aside {
+            out.follow = follow.filter(|f| *f);
+        }
+        out
+    }
+}
+
 impl Prefs {
     pub fn with(&self, o: &Overrides) -> Self {
         Self {

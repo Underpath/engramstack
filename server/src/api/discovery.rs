@@ -51,11 +51,13 @@ SELECT DISTINCT ON (g.id) g.id, g.title, g.primary_type, g.secondary_types, \
        ua.since, coalesce(ua.backlog, false) AS backlog, ua.settings AS artist_settings, own.album_id, own.cover_id AS album_cover, \
        coalesce(own.partial, false) AS partial, s.status_id, \
        coalesce(s.wishlisted, false) AS wishlisted, s.held, s.upgrades, \
-       coalesce(s.untracked, false) AS untracked \
+       coalesce(s.untracked, false) AS untracked, coalesce(s.set_aside, false) AS set_aside, \
+       sa.artist_id IS NOT NULL AS artist_aside \
 FROM mb_release_groups g \
   LEFT JOIN pairs p ON p.release_group_id = g.id \
   LEFT JOIN artists ar ON ar.id = p.artist_id \
   LEFT JOIN user_artists ua ON ua.user_id = $1 AND ua.artist_id = ar.id \
+  LEFT JOIN set_aside_artists sa ON sa.user_id = $1 AND sa.artist_id = ar.id \
   LEFT JOIN own ON own.release_group_id = g.id \
   LEFT JOIN release_group_state s ON s.user_id = $1 AND s.release_group_id = g.id \
 WHERE ($2::bigint IS NULL OR p.artist_id = $2) \
@@ -93,6 +95,8 @@ struct Row {
     held: Option<String>,
     upgrades: Option<bool>,
     untracked: bool,
+    set_aside: bool,
+    artist_aside: bool,
 }
 
 #[derive(Serialize)]
@@ -127,6 +131,8 @@ pub struct Release {
     /// The person stopped tracking it, which holds against their settings.
     #[serde(skip)]
     untracked: bool,
+    /// Listened to and decided against. Never so for something they own.
+    set_aside: bool,
     /// Owned on vinyl, CD or otherwise, as the person has said.
     held: Option<String>,
     /// Whether upgrades are suggested for this one.
@@ -172,9 +178,12 @@ async fn person(state: &AppState, user_id: i64) -> ApiResult<Person> {
 
 /// Works out status, novelty and whether it is wanted, from a row and the person's settings.
 fn release(person: &Person, row: Row) -> (Release, Prefs) {
-    let prefs = person
-        .prefs
-        .with(&row.artist_settings.map(|s| s.0).unwrap_or_default());
+    let mut settings = row.artist_settings.map(|s| s.0).unwrap_or_default();
+    // An artist set aside is not followed, unless the person has said otherwise.
+    if row.artist_aside && settings.follow.is_none() {
+        settings.follow = Some(false);
+    }
+    let prefs = person.prefs.with(&settings);
     let date = row.date.as_deref().map(full_date);
     let new = matches!((&date, row.since), (Some(d), Some(s)) if *d >= s.to_string());
     let upcoming = date.as_ref().is_some_and(|d| *d > person.today);
@@ -211,6 +220,7 @@ fn release(person: &Person, row: Row) -> (Release, Prefs) {
         chosen: row.status_id.is_some(),
         untracked: row.untracked,
         suggest: row.upgrades.unwrap_or(prefs.upgrades),
+        set_aside: row.set_aside && !owned,
         held: row.held,
         buy: Vec::new(),
         wished_at: None,
@@ -665,6 +675,8 @@ pub struct Change {
     /// False to stop tracking it. Giving it a status is what tracks it.
     tracked: Option<bool>,
     wishlisted: Option<bool>,
+    /// Listened to, and not wanted. Goes with a listened status, and off the wishlist.
+    set_aside: Option<bool>,
     note: Option<String>,
     /// "digital", "vinyl", "cd", "cassette", "other", or empty for only what the libraries hold.
     held: Option<String>,
@@ -711,7 +723,7 @@ pub async fn set_state(
     let mut said = Vec::new();
     if change.tracked == Some(false) {
         sqlx::query(
-            "UPDATE release_group_state SET status_id = NULL, untracked = true \
+            "UPDATE release_group_state SET status_id = NULL, untracked = true, set_aside = false \
              WHERE user_id = $1 AND release_group_id = $2",
         )
         .bind(user.id)
@@ -729,19 +741,22 @@ pub async fn set_state(
                 .await?
                 .ok_or(ApiError::NotFound)?;
         sqlx::query(
-            "UPDATE release_group_state SET status_id = $3, untracked = false \
+            "UPDATE release_group_state SET status_id = $3, untracked = false, \
+               set_aside = set_aside AND $3 = $4 \
              WHERE user_id = $1 AND release_group_id = $2",
         )
         .bind(user.id)
         .bind(&id)
         .bind(status)
+        .bind(person.listened)
         .execute(&mut *tx)
         .await?;
         said.push(format!("Marked {name}"));
     }
     if let Some(wished) = change.wishlisted {
         sqlx::query(
-            "UPDATE release_group_state SET wishlisted = $3, wished_owned = $4 \
+            "UPDATE release_group_state SET wishlisted = $3, wished_owned = $4, \
+               set_aside = set_aside AND NOT $3 \
              WHERE user_id = $1 AND release_group_id = $2",
         )
         .bind(user.id)
@@ -759,6 +774,49 @@ pub async fn set_state(
             .to_string(),
         );
     }
+    let owned_after = match change.held.as_deref() {
+        Some(held) => !held.is_empty(),
+        None => release.held.is_some(),
+    } || release.album_id.is_some();
+    if let Some(aside) = change.set_aside {
+        if aside && owned_after {
+            return Err(ApiError::BadRequest(
+                "Something in your collection cannot be set aside.".into(),
+            ));
+        }
+        let heard: bool = sqlx::query_scalar(
+            "SELECT status_id IS NOT DISTINCT FROM $3 FROM release_group_state \
+             WHERE user_id = $1 AND release_group_id = $2",
+        )
+        .bind(user.id)
+        .bind(&id)
+        .bind(person.listened)
+        .fetch_one(&mut *tx)
+        .await?;
+        if aside && !heard {
+            return Err(ApiError::BadRequest(
+                "Listen to it before setting it aside.".into(),
+            ));
+        }
+        sqlx::query(
+            "UPDATE release_group_state SET set_aside = $3, \
+               wishlisted = wishlisted AND NOT $3 \
+             WHERE user_id = $1 AND release_group_id = $2",
+        )
+        .bind(user.id)
+        .bind(&id)
+        .bind(aside)
+        .execute(&mut *tx)
+        .await?;
+        said.push(
+            if aside {
+                "Set aside"
+            } else {
+                "No longer set aside"
+            }
+            .to_string(),
+        );
+    }
     if let Some(held) = &change.held {
         let held = match held.as_str() {
             "" => None,
@@ -772,6 +830,7 @@ pub async fn set_state(
         // Getting it takes it off the wishlist, unless it was wished for while already owned.
         sqlx::query(
             "UPDATE release_group_state SET held = $3, \
+               set_aside = set_aside AND $3::text IS NULL, \
                wishlisted = wishlisted AND ($3::text IS NULL OR wished_owned) \
              WHERE user_id = $1 AND release_group_id = $2",
         )
@@ -799,6 +858,22 @@ pub async fn set_state(
         .bind(on)
         .execute(&mut *tx)
         .await?;
+    }
+    // Listening to what you do not own ends with a decision: want it, or set it aside.
+    if change.status_id == Some(person.listened) && person.listened != 0 && !owned_after {
+        let decided: bool = sqlx::query_scalar(
+            "SELECT wishlisted OR set_aside FROM release_group_state \
+             WHERE user_id = $1 AND release_group_id = $2",
+        )
+        .bind(user.id)
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !decided {
+            return Err(ApiError::BadRequest(
+                "Choose whether to add it to your wishlist or set it aside.".into(),
+            ));
+        }
     }
     if said.is_empty() && note.is_some() {
         said.push("Note".to_string());
@@ -940,6 +1015,8 @@ struct About {
     tracked: bool,
     /// Added by name, rather than only found in a library.
     added: bool,
+    /// Set aside: albums were listened to and set aside, and nothing is kept.
+    set_aside: bool,
     portrait_id: Option<i64>,
     portrait_credit: Option<String>,
     portrait_page: Option<String>,
@@ -979,13 +1056,17 @@ async fn about(state: &AppState, user: &User, id: i64) -> ApiResult<About> {
                      WHERE j.kind = 'portrait' AND j.ref = a.id::text))) AS refreshing, \
                 u.since IS NOT NULL AS tracked, \
                 coalesce(u.added, false) AS added, \
+                EXISTS (SELECT 1 FROM set_aside_artists sa WHERE sa.user_id = $1 \
+                        AND sa.artist_id = a.id) AS set_aside, \
                 a.portrait_id, a.portrait_credit, a.portrait_page, \
                 coalesce(u.since, current_date) AS since, coalesce(u.settings, '{}') AS settings \
          FROM artists a LEFT JOIN user_artists u ON u.artist_id = a.id AND u.user_id = $1 \
          WHERE a.id = $2 AND (u.artist_id IS NOT NULL OR EXISTS (SELECT 1 FROM album_artists aa \
            JOIN albums al ON al.id = aa.album_id \
            JOIN library_members m ON m.library_id = al.library_id AND m.user_id = $1 \
-           WHERE aa.artist_id = a.id))",
+           WHERE aa.artist_id = a.id) OR EXISTS (SELECT 1 FROM release_group_state s \
+           JOIN artist_release_groups x ON x.release_group_id = s.release_group_id \
+           WHERE s.user_id = $1 AND x.artist_id = a.id))",
     )
     .bind(user.id)
     .bind(id)
@@ -1058,12 +1139,20 @@ pub async fn artist(
         list.truncate(MATCHES);
     }
     want_covers(&state, &mut list).await?;
-    let overrides = artist.settings.0.clone().differing(&person.prefs);
+    let overrides = artist
+        .settings
+        .0
+        .clone()
+        .differing_aside(&person.prefs, artist.set_aside);
+    let mut prefs = person.prefs.with(&overrides);
+    if artist.set_aside && overrides.follow.is_none() {
+        prefs.follow = false;
+    }
     let urls: Vec<String> = artist.links.0.iter().map(|l| l.url.clone()).collect();
     let buy = stores::links(&[], &urls, &artist.name, "");
     Ok(Json(ArtistPage {
         buy,
-        prefs: person.prefs.with(&overrides),
+        prefs,
         overrides,
         artist,
         releases: list,
@@ -1093,10 +1182,17 @@ pub async fn save_artist_preferences(
 ) -> Empty {
     let before = about(&state, &user, id).await?;
     let person = person(&state, user.id).await?;
-    let followed = person.prefs.with(&before.settings.0).follow;
-    let follows = person.prefs.with(&body).follow;
+    // Set aside, an artist is not followed unless the person has said so.
+    let follow_of = |o: &Overrides| {
+        o.follow
+            .unwrap_or(!before.set_aside && person.prefs.follow)
+    };
+    let followed = follow_of(&before.settings.0);
+    let follows = follow_of(&body);
     // Unfollowing switches notifications off with it, and following again brings them back.
-    if followed && !follows {
+    // Not when it is only that the artist is set aside again, and nothing was switched.
+    let by_rule = before.set_aside && body.follow.is_none();
+    if followed && !follows && !by_rule {
         body.notify = person.prefs.notify.then_some(false);
     } else if !followed && follows && before.settings.0.notify == Some(false) {
         body.notify = None;
@@ -1110,7 +1206,9 @@ pub async fn save_artist_preferences(
     )
     .bind(user.id)
     .bind(id)
-    .bind(Stored(body.tidy().differing(&person.prefs)))
+    .bind(Stored(
+        body.tidy().differing_aside(&person.prefs, before.set_aside),
+    ))
     .bind(follows && !followed)
     .execute(&state.db)
     .await?;

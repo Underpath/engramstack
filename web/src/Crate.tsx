@@ -18,6 +18,7 @@ import {
 } from './api'
 import { loosely } from './fold'
 import { Glyph } from './icons'
+import type { ArtistsSearch } from './pages/Artists'
 import { collectionFilter } from './pages/Collection'
 import { upgradeOrders } from './pages/Upgrades'
 import { wishlistOrders } from './pages/Wishlist'
@@ -86,7 +87,7 @@ async function load(source: Source): Promise<Item[]> {
       return page.releases.filter((r) => r.album_id === null && !r.held).map(release)
     }
     case 'artists': {
-      const list = await api<Artist[]>('/artists')
+      const list = await api<Artist[]>(`/artists${source.show ? `?show=${source.show}` : ''}`)
       return list
         .filter((a) => loosely(a.name, source.text))
         .map((a) => ({
@@ -156,7 +157,11 @@ function Home({ source }: { source: Source }) {
         </Link>
       )
     case 'artists':
-      return <Link to="/artists">Artists</Link>
+      return (
+        <Link to="/artists" search={{ show: (source.show || undefined) as ArtistsSearch['show'] }}>
+          Artists
+        </Link>
+      )
   }
 }
 

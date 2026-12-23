@@ -52,6 +52,8 @@ export type Shelved = Omit<AlbumCard, 'id' | 'artist_id'> & {
   /** How it is owned, where there are no files. */
   media: Held | null
   artist_id: number | null
+  /** Listened to and set aside, where there are no files. */
+  set_aside: boolean
 }
 export type Track = {
   /** Set for files in the collection. */
@@ -90,6 +92,8 @@ export type Artist = {
   /** A photo may still be on its way. */
   pending: boolean
   followed: boolean
+  /** Albums were listened to and set aside, and nothing of theirs is kept. */
+  set_aside: boolean
 }
 export type Scan = {
   status: 'queued' | 'running' | 'done' | 'aborted' | 'failed'
@@ -176,6 +180,8 @@ export type Release = {
   wanted: boolean
   held: Held | null
   suggest: boolean
+  /** Listened to and decided against. */
+  set_aside: boolean
   artist_sort: string
   buy?: Buy[]
   /** Only on the wishlist. */
@@ -234,6 +240,8 @@ export type ArtistAbout = {
   tracked: boolean
   /** Added by name, rather than only found in a library. */
   added: boolean
+  /** Not followed because the albums listened to were all set aside. */
+  set_aside: boolean
   portrait_id: number | null
   portrait_credit: string | null
   portrait_page: string | null

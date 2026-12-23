@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Sleeve } from './AlbumGrid'
 import { api, type Hits } from './api'
+import { Clearable } from './ui'
 
 /** Search from anywhere: a few artists, albums and tracks, as you type. */
 export function SearchBox() {
@@ -58,13 +59,12 @@ export function SearchBox() {
       onKeyDown={(e) => e.key === 'Escape' && close()}
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setOpen(false)}
     >
-      <input
-        ref={input}
-        type="search"
+      <Clearable
+        inputRef={input}
         value={text}
-        onChange={(e) => {
-          setText(e.target.value)
-          setOpen(true)
+        onValue={(v) => {
+          setText(v)
+          setOpen(v !== '')
         }}
         onFocus={() => setOpen(true)}
         placeholder="Search"

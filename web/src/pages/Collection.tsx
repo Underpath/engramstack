@@ -14,6 +14,8 @@ export type CollectionSearch = {
   missing?: boolean
   /** Only what was added manually. */
   manual?: boolean
+  /** "all" adds what was listened to, wanted or set aside but not owned; "aside" is only the last. */
+  show?: 'all' | 'aside'
   type?: string
   status?: number
   wishlisted?: boolean
@@ -32,6 +34,7 @@ export const collectionFilter = (search: CollectionSearch): AlbumFilter => ({
   status: search.status,
   wishlisted: search.wishlisted,
   manual: search.manual,
+  show: search.show,
   year_from: search.from,
   year_to: search.to,
 })
@@ -54,6 +57,7 @@ export function Collection() {
     search.to,
     search.missing,
     search.manual,
+    search.show,
   ].filter(Boolean).length
   const [filtering, setFiltering] = useState(false)
   const menu = useRef<HTMLDivElement>(null)
@@ -151,6 +155,14 @@ export function Collection() {
             {filtering && (
               <div className="filter-panel" role="group" aria-label="Filters">
                 <fieldset>
+                  <legend>Show</legend>
+                  <div className="choices">
+                    {chip('Collection', !search.show, { show: undefined })}
+                    {chip('Everything', search.show === 'all', { show: 'all' })}
+                    {chip('Set aside', search.show === 'aside', { show: 'aside' })}
+                  </div>
+                </fieldset>
+                <fieldset>
                   <legend>Type</legend>
                   <div className="choices">
                     {chip('Any', !search.type, { type: undefined })}
@@ -195,6 +207,7 @@ export function Collection() {
                           to: undefined,
                           missing: undefined,
                           manual: undefined,
+                          show: undefined,
                           at: undefined,
                         })
                       }

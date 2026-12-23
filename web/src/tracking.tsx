@@ -70,6 +70,9 @@ export function Tracking({
           </select>
         </label>
       )}
+      {release.set_aside && (
+        <p className="side-hint">You listened to this and set it aside. It stays on its artist’s page.</p>
+      )}
       {release.album_id === null && !release.held && release.status_id !== listened && (
         <>
           {release.status_id === unlistened && (

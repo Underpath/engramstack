@@ -61,6 +61,8 @@ pub struct AlbumCard {
     cover_id: Option<i64>,
     release_type: Option<String>,
     missing: bool,
+    /// Listened to and set aside, where there are no files.
+    set_aside: bool,
     #[serde(skip)]
     sort_key: String,
     #[serde(skip)]
@@ -94,6 +96,9 @@ pub struct AlbumQuery {
     /// Everything that matches, in one page, for stepping from one album to the next.
     #[serde(default)]
     all: bool,
+    /// "all" adds what was listened to, wanted or set aside without being owned; "aside" is only
+    /// what was set aside. Anything else is the collection.
+    show: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -198,6 +203,29 @@ pub async fn albums(
         .as_deref()
         .filter(|t| !t.is_empty())
         .map(str::to_lowercase);
+    let show = match q.show.as_deref() {
+        Some("all") => "all",
+        Some("aside") => "aside",
+        _ => "",
+    };
+    // What the person has said about releases they do not own, for the wider views.
+    let tracked = if show.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " UNION ALL \
+           SELECT NULL, g.id, NULL, 'r' || g.id, g.title, who.id, coalesce(who.name, g.artist_credit), \
+             coalesce(who.sort_name, g.artist_credit), \
+             nullif(left(g.first_release_date, 4), '')::integer, 'epoch'::timestamptz, \
+             g.cover_id, lower(g.primary_type), false, g.id, NULL, s.set_aside \
+           FROM release_group_state s JOIN mb_release_groups g ON g.id = s.release_group_id \
+             LEFT JOIN LATERAL (SELECT ar.id, ar.name, ar.sort_name FROM artist_release_groups x \
+               JOIN artists ar ON ar.id = x.artist_id WHERE x.release_group_id = g.id \
+               ORDER BY ar.id LIMIT 1) who ON true \
+           WHERE s.user_id = $1 AND s.held IS NULL AND {NO_FILES} \
+             AND (s.set_aside OR s.wishlisted OR s.status_id IS NOT NULL)"
+        )
+    };
     // Albums with files, and releases owned some other way that no file here is of.
     let items = format!(
         "WITH items AS ( \
@@ -205,7 +233,7 @@ pub async fn albums(
              'a' || lpad(a.id::text, 12, '0') AS tie, a.title, ar.id AS artist_id, ar.name AS artist, \
              ar.sort_name AS artist_sort, a.year, a.added_at, {COVER} AS cover_id, \
              {TYPE} AS release_type, a.missing_since IS NOT NULL AS missing, \
-             m.release_group_id AS known_as, m.release_id \
+             m.release_group_id AS known_as, m.release_id, false AS aside \
            FROM albums a JOIN artists ar ON ar.id = a.album_artist_id {MATCH_JOIN} \
            WHERE {MINE} AND {ONE_COPY} \
            UNION ALL \
@@ -214,14 +242,16 @@ pub async fn albums(
              nullif(left(g.first_release_date, 4), '')::integer, \
              coalesce((SELECT max(e.at) FROM state_events e WHERE e.user_id = $1 \
                AND e.release_group_id = g.id AND e.what LIKE '%Owned %'), 'epoch'::timestamptz), \
-             g.cover_id, lower(g.primary_type), false, g.id, NULL \
+             g.cover_id, lower(g.primary_type), false, g.id, NULL, false \
            FROM release_group_state s JOIN mb_release_groups g ON g.id = s.release_group_id \
              LEFT JOIN LATERAL (SELECT ar.id, ar.name, ar.sort_name FROM artist_release_groups x \
                JOIN artists ar ON ar.id = x.artist_id WHERE x.release_group_id = g.id \
                ORDER BY ar.id LIMIT 1) who ON true \
-           WHERE s.user_id = $1 AND s.held IS NOT NULL AND {NO_FILES})"
+           WHERE s.user_id = $1 AND s.held IS NOT NULL AND {NO_FILES}{tracked})"
     );
-    let filter = "FROM items i \
+    let aside_only = if show == "aside" { " AND i.aside" } else { "" };
+    let filter = format!(
+        "FROM items i \
          WHERE i.missing = $2 \
            AND ($3::bigint IS NULL OR EXISTS (SELECT 1 FROM album_artists aa \
              WHERE aa.album_id = i.album_id AND aa.artist_id = $3) \
@@ -242,7 +272,8 @@ pub async fn albums(
              (SELECT id FROM statuses WHERE user_id = $1 AND builtin = 'listened'))) \
            AND (NOT $9 OR EXISTS (SELECT 1 FROM release_group_state s WHERE s.user_id = $1 \
              AND s.release_group_id = i.known_as AND s.wishlisted)) \
-           AND (NOT $10 OR i.album_id IS NULL)";
+           AND (NOT $10 OR i.album_id IS NULL){aside_only}"
+    );
     let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!("{items} SELECT count(*) {filter}")))
         .bind(user.id)
         .bind(q.missing)
@@ -279,7 +310,7 @@ pub async fn albums(
     let from = q.from.as_deref().filter(|f| lettered && !f.is_empty());
     let sql = format!(
         "{items} SELECT i.album_id AS id, i.release_group_id, i.media, i.title, i.artist_id, i.artist, \
-                i.year, i.cover_id, i.release_type, i.missing, {key} AS sort_key, i.tie, \
+                i.year, i.cover_id, i.release_type, i.missing, i.aside AS set_aside, {key} AS sort_key, i.tie, \
                 {group} AS \"group\" \
          {filter} AND ($11::text IS NULL OR ({key}, i.tie) > ($11, $12)) \
            AND ($14::text IS NULL OR ({group}) >= $14 COLLATE \"C\") \
@@ -417,10 +448,34 @@ pub struct ArtistRow {
     /// A photo may still be on its way.
     pending: bool,
     followed: bool,
+    /// Albums were listened to and set aside, and nothing of theirs is kept.
+    set_aside: bool,
 }
 
-pub async fn artists(user: User, State(state): State<AppState>) -> ApiResult<Json<Vec<ArtistRow>>> {
-    // Those with albums here, and those added by name, who may have none.
+#[derive(Deserialize)]
+pub struct ArtistsQuery {
+    /// Anything else is the artists with something owned, followed or not. "following" is the
+    /// followed ones, owned or added by name, who may have no albums; "unfollowed" is those,
+    /// owned or added, who are not followed; "aside" is those set aside; "all" is everyone
+    /// known, even from only what was listened to or wanted.
+    show: Option<String>,
+}
+
+/// Whether an artist is followed: what the person said about them, else not if set aside, else
+/// what they usually do. Uses `ar` for the artist, `aside` for the set aside artists and `$1`.
+const FOLLOWED: &str = "coalesce((SELECT (u.settings->>'follow')::boolean FROM user_artists u \
+       WHERE u.artist_id = ar.id AND u.user_id = $1), \
+     CASE WHEN aside.artist_id IS NOT NULL THEN false END, \
+     (SELECT (settings->>'follow')::boolean FROM user_settings WHERE user_id = $1), \
+     true)";
+
+pub async fn artists(
+    user: User,
+    State(state): State<AppState>,
+    Query(q): Query<ArtistsQuery>,
+) -> ApiResult<Json<Vec<ArtistRow>>> {
+    let show = q.show.unwrap_or_default();
+    // Those with albums here, and with "following" those added by name, who may have none.
     Ok(Json(
         sqlx::query_as(AssertSqlSafe(format!(
             "WITH shelf AS ( \
@@ -442,16 +497,28 @@ pub async fn artists(user: User, State(state): State<AppState>) -> ApiResult<Jso
                coalesce(ar.portrait_id, o.cover_id) AS image_id, ar.portrait_id, \
                ar.portrait_checked_at IS NULL AND EXISTS (SELECT 1 FROM jobs j \
                  WHERE j.kind IN ('artist', 'portrait') AND j.ref = ar.id::text) AS pending \
-               , coalesce((SELECT (u.settings->>'follow')::boolean FROM user_artists u \
-                   WHERE u.artist_id = ar.id AND u.user_id = $1), \
-                 (SELECT (settings->>'follow')::boolean FROM user_settings WHERE user_id = $1), \
-                 true) AS followed \
+               , {FOLLOWED} AS followed, \
+               aside.artist_id IS NOT NULL AS set_aside \
              FROM artists ar LEFT JOIN owned o ON o.artist_id = ar.id \
-             WHERE o.artist_id IS NOT NULL OR EXISTS (SELECT 1 FROM user_artists u \
-               WHERE u.artist_id = ar.id AND u.user_id = $1 AND u.added) \
+               LEFT JOIN set_aside_artists aside ON aside.user_id = $1 AND aside.artist_id = ar.id \
+             WHERE CASE $2 \
+               WHEN 'aside' THEN aside.artist_id IS NOT NULL \
+               WHEN 'unfollowed' THEN aside.artist_id IS NULL AND NOT {FOLLOWED} \
+                 AND (o.artist_id IS NOT NULL OR EXISTS (SELECT 1 FROM user_artists u \
+                   WHERE u.artist_id = ar.id AND u.user_id = $1 AND u.added)) \
+               WHEN 'all' THEN o.artist_id IS NOT NULL OR EXISTS (SELECT 1 FROM user_artists u \
+                   WHERE u.artist_id = ar.id AND u.user_id = $1) \
+                 OR EXISTS (SELECT 1 FROM release_group_state s \
+                   JOIN artist_release_groups x ON x.release_group_id = s.release_group_id \
+                   WHERE s.user_id = $1 AND x.artist_id = ar.id) \
+               WHEN 'following' THEN aside.artist_id IS NULL AND {FOLLOWED} \
+                 AND (o.artist_id IS NOT NULL OR EXISTS (SELECT 1 FROM user_artists u \
+                   WHERE u.artist_id = ar.id AND u.user_id = $1 AND u.added)) \
+               ELSE aside.artist_id IS NULL AND o.artist_id IS NOT NULL END \
              ORDER BY ar.sort_name, ar.id"
         )))
         .bind(user.id)
+        .bind(&show)
         .fetch_all(&state.db)
         .await?,
     ))

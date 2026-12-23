@@ -18,6 +18,7 @@ export type Change = {
   /** False to stop tracking. */
   tracked?: false
   wishlisted?: boolean
+  set_aside?: boolean
   note?: string
   held?: Held | ''
   upgrades?: boolean
@@ -57,10 +58,20 @@ export function releaseDate(date: string | null) {
 export const releaseKind = (r: Release) =>
   [r.primary_type, ...r.secondary_types].filter(Boolean).join(', ')
 
+/** What a release is to you, as a small tag on its cover. Listened and owned ones need none. */
+export type Marker = 'unlistened' | 'wishlisted' | 'set-aside'
+
+const markers: Record<Marker, [label: string, path: string]> = {
+  unlistened: ['Unlistened', 'M8 2.8a5.2 5.2 0 1 0 0 10.4A5.2 5.2 0 0 0 8 2.8z'],
+  wishlisted: ['Wishlisted', 'M4.5 2.5h7v11L8 10.8 4.5 13.5z'],
+  'set-aside': ['Set aside', 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM4.2 11.8l7.6-7.6'],
+}
+
 export function ReleaseCard({
   release,
   source,
   mark,
+  marker,
   children,
 }: {
   release: Release
@@ -68,12 +79,26 @@ export function ReleaseCard({
   source: Source
   /** Words to pick out in the title, when it was found by them. */
   mark?: string
+  /** Tags the cover with what it is to you. */
+  marker?: Marker
   children: React.ReactNode
 }) {
   const range = mark ? foldedRange(release.title, mark) : null
   return (
     <Link to="/releases/$id" params={{ id: release.id }} state={{ crate: source }} className="card">
-      <Sleeve album={release} />
+      {marker ? (
+        <span className={`shelved marked-${marker}`}>
+          <Sleeve album={release} />
+          <span className={`cover-mark cover-mark-${marker}`}>
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d={markers[marker][1]} />
+            </svg>
+            {markers[marker][0]}
+          </span>
+        </span>
+      ) : (
+        <Sleeve album={release} />
+      )}
       <span className="card-title" title={release.title}>
         {range ? (
           <>

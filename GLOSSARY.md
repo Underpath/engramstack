@@ -16,6 +16,10 @@ things. Use these when writing anything a person reads.
 | **File** | What is on your disk, whether it is a track or an extra. | None |
 | **Artist** | A person or group credited on an album or track. | Artist |
 | **Composer** | Who wrote a track. | Composer relationship of the work |
+| **Listened** | You have heard the album and said so. Every album you track is either unlistened or listened to, unless you add statuses of your own. | None |
+| **Wishlist** | Albums you want to own. | None |
+| **Set aside** | An album you do not own, listened to and decided against. It stays on its artist's page, and leaves the collection views. | None |
+| **Following** | Whether new releases by an artist are picked up for you, and shown on New. You can follow an artist or not, whatever you own by them. | None |
 
 ## How the words are used
 
@@ -28,6 +32,15 @@ things. Use these when writing anything a person reads.
   unknown, shown as **Edition not known**.
 - **Upgrades** are editions of an album you own that have more tracks than yours.
 - **Collection** is the albums you have. A **library** is a folder or server they are read from.
+- **New** is only for albums you have not listened to. Listening to one takes it off New: you
+  then wishlist it, set it aside, or already own it.
+- **Set aside** needs a listen first, and never applies to an album you own: owning always wins.
+  Setting aside is not the same as **Remove from New**, which only stops tracking an album.
+- An artist is **not followed** when you stopped following them, or when you set an album of theirs
+  aside and own nothing by them. Their metadata is no longer refreshed. Only the **Follow new
+  releases** switch on their page follows them again. The Artists page's **Show** menu has
+  **Collection** (artists you own music by), **Following** (artists you follow, including those
+  you added by name), **Not followed**, **Set aside** and **Everything**.
 
 ## In the code
 

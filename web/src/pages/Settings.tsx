@@ -9,7 +9,7 @@ import { prefsBoxes } from '../prefs'
 import { isScanning, useLibraries, useMatching, useSession } from '../queries'
 import { timestamp, useStatuses } from '../releases'
 import { Action, Box, Field, Fold, Row } from '../rows'
-import { ErrorNote, Loading, useModal, useTitle } from '../ui'
+import { Clearable, ErrorNote, Loading, useModal, useTitle } from '../ui'
 
 /** A mutation that refreshes the named queries when it succeeds. */
 function useAction<T>(fn: (input: T) => Promise<unknown>, ...refresh: string[]) {
@@ -565,12 +565,11 @@ function AddLibrary({ me, done }: { me: User; done: () => void }) {
           >
             <Glyph name="up" />
           </button>
-          <input
-            type="search"
+          <Clearable
             aria-label="Find a folder here"
             placeholder="Find a folder here"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onValue={setFilter}
           />
         </div>
       </header>

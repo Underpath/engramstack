@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from '@tanstack/react-router'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import { AlbumGrid, Sleeve, useAlbums } from '../AlbumGrid'
 import {
@@ -22,14 +22,33 @@ import { Glyph } from '../icons'
 import { lands, SiteRow } from '../sites'
 import { FittedTitle } from './Album'
 import { CoverTrack } from '../tracking'
-import { Empty, ErrorNote, Loading, plural, PageError, useTitle } from '../ui'
+import { Clearable, Empty, ErrorNote, Loading, plural, PageError, useTitle } from '../ui'
 import { loosely } from '../fold'
+import { ShowMenu } from '../ShowMenu'
+
+/** The views of the artists list. The first is the usual one. */
+export const artistViews = ['', 'following', 'all', 'unfollowed', 'aside'] as const
+
+export type ArtistsSearch = { show?: (typeof artistViews)[number] }
+
+const nothingIn: Record<string, string> = {
+  '': 'No artists yet',
+  following: 'No followed artists yet',
+  all: 'No artists yet',
+  unfollowed: 'No artists you have stopped following',
+  aside: 'No artists set aside',
+}
 
 export function Artists(): ReactNode {
   useTitle('Artists')
+  const search: ArtistsSearch = useSearch({ from: '/artists' })
+  const show = search.show ?? ''
+  const navigate = useNavigate({ from: '/artists' })
+  const setShow = (show: string) =>
+    void navigate({ search: { show: (show || undefined) as ArtistsSearch['show'] }, replace: true })
   const query = useQuery({
-    queryKey: ['artists'],
-    queryFn: () => api<Artist[]>('/artists'),
+    queryKey: ['artists', show],
+    queryFn: () => api<Artist[]>(`/artists${show ? `?show=${show}` : ''}`),
     // Photos arrive one by one after a scan or an addition.
     refetchInterval: (q) => (q.state.data?.some((a) => a.pending) ? 4000 : false),
   })
@@ -41,12 +60,23 @@ export function Artists(): ReactNode {
         <h1>Artists</h1>
         {query.data && <p className="quiet">{plural(query.data.length, 'artist')}</p>}
         <div className="tools">
-          <input
-            type="search"
+          <Clearable
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onValue={setText}
             placeholder="Filter by name"
             aria-label="Filter artists by name"
+          />
+          <ShowMenu
+            label="Show"
+            options={[
+              ['', 'Collection', 'Artists you own music by'],
+              ['following', 'Following', 'Artists you follow, including ones you added by name'],
+              ['all', 'Everything', 'Plus those you only listened to, wished for or set aside'],
+              ['unfollowed', 'Not followed', 'Artists you own music by or added, and stopped following'],
+              ['aside', 'Set aside', 'Artists you listened to and set aside'],
+            ]}
+            value={show}
+            onChange={setShow}
           />
           <Link to="/artists/add" className="pill action">
             <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -59,7 +89,7 @@ export function Artists(): ReactNode {
       <ErrorNote error={query.error} />
       {query.isPending && <Loading />}
       {query.data && shown.length === 0 && (
-        <Empty title={text.trim() ? 'No artist by that name' : 'No artists yet'} />
+        <Empty title={text.trim() ? 'No artist by that name' : nothingIn[show]} />
       )}
       <ul className="shelf">
         {shown.map((a) => (
@@ -67,7 +97,7 @@ export function Artists(): ReactNode {
             <Link
               to="/artists/$id"
               params={{ id: String(a.id) }}
-              state={{ crate: { list: 'artists', text } }}
+              state={{ crate: { list: 'artists', text, show } }}
               className="card"
             >
               <Sleeve album={{ title: a.name, cover_id: a.image_id }} />
@@ -159,7 +189,7 @@ function useArtistPrefs(id: number) {
     mutationFn: (overrides: Partial<Prefs>) =>
       api(`/artists/${id}/preferences`, 'PUT', overrides),
     onSuccess: () => {
-      for (const key of ['artist', 'new']) client.invalidateQueries({ queryKey: [key] })
+      for (const key of ['artist', 'artists', 'new']) client.invalidateQueries({ queryKey: [key] })
     },
   })
 }
@@ -309,6 +339,7 @@ export function ArtistPage(): ReactNode {
   const searching = word !== ''
   const owned = albums.data?.pages[0]?.total ?? 0
   const status = (statusId: number | null) => statuses.data?.find((s) => s.id === statusId)?.name
+  const unlistened = statuses.data?.find((s) => s.builtin === 'unlistened')?.id
   // MusicBrainz often lists several of a kind; one of each is enough here.
   const others = otherLinks.flatMap(([type, site, icon, name]) => {
     const link = artist.links.find((l) => l.type === type)
@@ -395,18 +426,12 @@ export function ArtistPage(): ReactNode {
           {artist.mbid && artist.tracked && artist.fetched_at && (
             <label className="find-release">
               <Glyph name="search" />
-              <input
-                type="search"
+              <Clearable
                 value={find}
+                onValue={setFind}
                 placeholder="Find a release"
                 aria-label={`Find a release among all ${total.toLocaleString()}`}
-                onChange={(e) => setFind(e.target.value)}
               />
-              {find && (
-                <button className="clear" aria-label="Clear" onClick={() => setFind('')}>
-                  <Glyph name="close" />
-                </button>
-              )}
             </label>
           )}
         </div>
@@ -470,6 +495,15 @@ export function ArtistPage(): ReactNode {
                 <ReleaseCard
                   release={r}
                   mark={word}
+                  marker={
+                    r.set_aside
+                      ? 'set-aside'
+                      : r.wishlisted
+                        ? 'wishlisted'
+                        : r.status_id !== null && r.status_id === unlistened
+                          ? 'unlistened'
+                          : undefined
+                  }
                   source={{ list: 'artist', artist: artist.id, name: artist.name, owned: false }}
                 >
                   <span className="card-sub">
@@ -477,7 +511,7 @@ export function ArtistPage(): ReactNode {
                     {releaseKind(r) !== 'Album' && `, ${releaseKind(r)}`}
                   </span>
                   <span className="card-sub">
-                    {[r.held && heldNames[r.held], status(r.status_id), r.wishlisted && 'Wishlisted']
+                    {[r.held && heldNames[r.held], status(r.status_id), r.wishlisted && 'Wishlisted', r.set_aside && 'Set aside']
                       .filter(Boolean)
                       .join(', ')}
                   </span>

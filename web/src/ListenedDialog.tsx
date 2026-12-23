@@ -3,7 +3,8 @@ import { Sleeve } from './AlbumGrid'
 import { useChange } from './releases'
 import { ErrorNote, useModal } from './ui'
 
-/** Asks for a note and about the wishlist before a release is recorded as listened to. */
+/** Asks for a note, and what next, before a release is recorded as listened to. Something not
+ *  owned must be wanted or set aside. */
 export function ListenedDialog({
   release,
   status,
@@ -11,7 +12,15 @@ export function ListenedDialog({
   onDone,
   onClose,
 }: {
-  release: { id: string; title: string; wishlisted: boolean; cover_id: number | null }
+  release: {
+    id: string
+    title: string
+    wishlisted: boolean
+    set_aside: boolean
+    album_id: number | null
+    held: string | null
+    cover_id: number | null
+  }
   /** The ID of the "Listened" status. */
   status: number
   /** A note already started elsewhere on the page. */
@@ -23,6 +32,10 @@ export function ListenedDialog({
   const change = useChange()
   const [note, setNote] = useState(draft)
   const [wishlisted, setWishlisted] = useState(release.wishlisted)
+  const owned = release.album_id !== null || release.held !== null
+  const [next, setNext] = useState<'wishlist' | 'aside' | null>(
+    release.set_aside ? 'aside' : release.wishlisted ? 'wishlist' : null,
+  )
 
   const save = (e: FormEvent) => {
     e.preventDefault()
@@ -31,7 +44,14 @@ export function ListenedDialog({
         id: release.id,
         status_id: status,
         // Sent only when changed, so that the history does not record what was already so.
-        wishlisted: wishlisted === release.wishlisted ? undefined : wishlisted,
+        wishlisted: owned
+          ? wishlisted === release.wishlisted
+            ? undefined
+            : wishlisted
+          : next === 'wishlist' && !release.wishlisted
+            ? true
+            : undefined,
+        set_aside: !owned && next === 'aside' ? true : undefined,
         note,
       },
       {
@@ -59,21 +79,37 @@ export function ListenedDialog({
             autoFocus
           />
         </label>
-        <label className="switch">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={wishlisted}
-            onChange={(e) => setWishlisted(e.target.checked)}
-          />
-          Wishlist it
-        </label>
+        {owned ? (
+          <label className="switch">
+            <input
+              type="checkbox"
+              role="switch"
+              checked={wishlisted}
+              onChange={(e) => setWishlisted(e.target.checked)}
+            />
+            Wishlist it
+          </label>
+        ) : (
+          <fieldset>
+            <legend>What next?</legend>
+            <div className="next-choices">
+              <button type="button" aria-pressed={next === 'wishlist'} onClick={() => setNext('wishlist')}>
+                Wishlist it
+                <span>You want to own it. It goes on your wishlist.</span>
+              </button>
+              <button type="button" aria-pressed={next === 'aside'} onClick={() => setNext('aside')}>
+                Set it aside
+                <span>You do not want it. It leaves New and stays on the artist’s page.</span>
+              </button>
+            </div>
+          </fieldset>
+        )}
         <ErrorNote error={change.error} />
         <div className="modal-actions">
           <button type="button" onClick={() => dialog.current!.close()}>
             Cancel
           </button>
-          <button className="primary" disabled={change.isPending}>
+          <button className="primary" disabled={change.isPending || (!owned && next === null)}>
             Mark listened
           </button>
         </div>

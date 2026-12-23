@@ -11,14 +11,16 @@ export function SortPill({
   options,
   value,
   onChange,
+  label = 'Sort by',
 }: {
   options: readonly (readonly [string, string])[]
   value: string
   onChange: (sort: string) => void
+  label?: string
 }) {
   return (
     <label className="pill sort">
-      <span>Sort by</span>
+      <span>{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([key, name]) => (
           <option key={key} value={key}>

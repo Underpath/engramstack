@@ -1,4 +1,4 @@
-import { useEffect, type RefObject, useRef, type MouseEvent } from 'react'
+import { useEffect, type RefObject, useRef, type MouseEvent, type InputHTMLAttributes } from 'react'
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ApiError } from './api'
@@ -107,4 +107,39 @@ export function useModal(onClose: () => void) {
     },
   }
   return { dialog, modal }
+}
+
+/** A search box with a × that empties it and keeps the cursor there. */
+export function Clearable({
+  value,
+  onValue,
+  inputRef,
+  className,
+  ...rest
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  value: string
+  onValue: (value: string) => void
+  inputRef?: RefObject<HTMLInputElement | null>
+}) {
+  const own = useRef<HTMLInputElement>(null)
+  const input = inputRef ?? own
+  return (
+    <div className={`clearable${value ? ' has-text' : ''}${className ? ` ${className}` : ''}`}>
+      <input {...rest} ref={input} type="search" value={value} onChange={(e) => onValue(e.target.value)} />
+      <button
+        type="button"
+        className="clear"
+        aria-label="Clear"
+        tabIndex={value ? 0 : -1}
+        onClick={() => {
+          onValue('')
+          input.current?.focus()
+        }}
+      >
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
+  )
 }

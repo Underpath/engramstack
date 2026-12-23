@@ -1492,6 +1492,15 @@ async fn new_releases_statuses_and_wishlist_are_personal() {
         let page = app.get(&artist, &admin).await;
         assert_eq!(page["prefs"]["follow"], follow);
         assert_eq!(page["prefs"]["notify"], notify);
+        // Someone with music here is in the collection whether or not they are followed. They
+        // are in one of the lists for following and for not following.
+        let list = app.get("/api/artists", &admin).await;
+        assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+        for (show, wanted) in [("unfollowed", !follow), ("following", follow)] {
+            let list = app.get(&format!("/api/artists?show={show}"), &admin).await;
+            assert_eq!(list.as_array().unwrap().len(), usize::from(wanted), "{show}: {list}");
+        }
+        assert_eq!(app.get("/api/artists?show=aside", &admin).await, json!([]));
     }
     let (status, _, _) = app.call("PUT", &prefs, &admin, Some(own)).await;
     assert_eq!(status, StatusCode::OK);
@@ -1521,13 +1530,18 @@ async fn new_releases_statuses_and_wishlist_are_personal() {
     }
 
     // Listening to it records when, and the note.
+    // Something not owned cannot just be listened to: it is wanted, or it is set aside.
     let body = json!({"status_id": listened, "note": "Side two is better"});
+    let (status, value, _) = app.call("POST", &state_path, &admin, Some(body)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{value}");
+    let body = json!({"status_id": listened, "set_aside": true, "note": "Side two is better"});
     let (status, value, _) = app.call("POST", &state_path, &admin, Some(body)).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     let new = app.get("/api/releases/new", &admin).await;
     assert_eq!(titles(&new["releases"]), ["Concert", "Short One"]);
     let detail = app.get(&format!("/api/releases/{new_one}"), &admin).await;
-    assert_eq!(detail["history"][0]["what"], "Marked Listened");
+    assert_eq!(detail["history"][0]["what"], "Marked Listened. Set aside");
+    assert_eq!(detail["release"]["set_aside"], true);
     assert_eq!(detail["history"][0]["note"], "Side two is better");
     assert!(detail["history"][0]["at"].is_string());
 
@@ -2120,7 +2134,8 @@ async fn an_artist_can_be_added_by_name_and_removed() {
     assert_ne!(after["fetched_at"], before["fetched_at"]);
     // A scan clears out artists with no albums, but not ones asked for.
     app.rescan(library, true).await;
-    let list = app.get("/api/artists", &admin).await;
+    let list = app.get("/api/artists?show=following", &admin).await;
+    assert_eq!(app.get("/api/artists", &admin).await, json!([]));
     assert_eq!(list[0]["name"], "Newcomers");
     assert_eq!(list[0]["albums"], 0);
     assert_eq!(list[0]["followed"], true);
@@ -2132,7 +2147,10 @@ async fn an_artist_can_be_added_by_name_and_removed() {
     // Their picture comes from TheAudioDB, which is credited for it.
     assert_eq!(page["artist"]["portrait_credit"], "TheAudioDB");
     let photo = page["artist"]["portrait_id"].as_i64().expect("a photo");
-    assert_eq!(app.get("/api/artists", &admin).await[0]["image_id"], photo);
+    assert_eq!(
+        app.get("/api/artists?show=following", &admin).await[0]["image_id"],
+        photo
+    );
     let (status, _, _) = app
         .call("GET", &format!("/api/images/{photo}/250"), &admin, None)
         .await;
@@ -2578,4 +2596,124 @@ async fn songs_not_on_the_edition_are_extras_until_a_person_says_otherwise() {
         ["Alpha"],
         "only what a person moved: {album}"
     );
+}
+
+#[tokio::test]
+async fn an_artist_whose_listened_albums_are_all_set_aside_is_not_followed() {
+    let online = fake::Shared::default();
+    let mbid = fake::id(870);
+    online.lock().unwrap().discographies.insert(
+        mbid.clone(),
+        vec![
+            group(60, "First", "Album", "1999", &[]),
+            group(61, "Second", "Album", "2003", &[]),
+        ],
+    );
+    let app = App::start(Some(&fake::serve(online.clone()).await)).await;
+    let admin = app.admin().await;
+    let body = Some(json!({"mbid": mbid}));
+    let (status, added, _) = app.call("POST", "/api/artists", &admin, body).await;
+    assert_eq!(status, StatusCode::OK, "{added}");
+    app.run_jobs().await;
+    let artist = format!("/api/artists/{}", added["id"]);
+    let statuses = app.get("/api/statuses", &admin).await;
+    let (unlistened, listened) = (statuses[0]["id"].clone(), statuses[1]["id"].clone());
+    let state = |n: u32| format!("/api/releases/{}/state", fake::id(n));
+    let post = |path: String, body: Value| {
+        let admin = admin.clone();
+        let app = &app;
+        async move { app.call("POST", &path, &admin, Some(body)).await }
+    };
+    let stale = || async {
+        sqlx::query("UPDATE artists SET fetched_at = now() - interval '90 days'")
+            .execute(&app.state.db)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM jobs").execute(&app.state.db).await.unwrap();
+        mb::schedule_artists(&app.state.db).await.unwrap();
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs WHERE kind = 'artist'")
+            .fetch_one(&app.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(stale().await, 1, "followed, so read again");
+
+    // Setting aside follows listening, and listening ends in a choice.
+    let (status, _, _) = post(state(60), json!({"set_aside": true})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = post(state(60), json!({"status_id": listened})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let body = json!({"status_id": listened, "set_aside": true});
+    let (status, value, _) = post(state(60), body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+
+    let page = app.get(&artist, &admin).await;
+    assert_eq!(page["artist"]["set_aside"], true, "{page}");
+    assert_eq!(page["prefs"]["follow"], false);
+    assert_eq!(page["overrides"], json!({}));
+    let first = page["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["title"] == "First")
+        .unwrap();
+    assert_eq!(first["set_aside"], true);
+    assert_eq!(stale().await, 0, "set aside, so left alone");
+
+    // Hidden from the collection and the artist list, until asked for.
+    assert_eq!(app.get("/api/artists", &admin).await, json!([]));
+    for show in ["aside", "all"] {
+        let list = app.get(&format!("/api/artists?show={show}"), &admin).await;
+        assert_eq!(list[0]["name"], "Newcomers", "{show}");
+        assert_eq!(list[0]["set_aside"], true);
+        assert_eq!(list[0]["followed"], false);
+    }
+    assert_eq!(app.get("/api/albums?sort=artist", &admin).await["total"], 0);
+    for show in ["aside", "all"] {
+        let albums = app
+            .get(&format!("/api/albums?sort=artist&show={show}"), &admin)
+            .await;
+        assert_eq!(albums["total"], 1, "{show}");
+        assert_eq!(albums["albums"][0]["title"], "First");
+        assert_eq!(albums["albums"][0]["set_aside"], true);
+    }
+
+    // Following anyway is the person's to say, and saying it is kept.
+    let preferences = format!("{artist}/preferences");
+    app.call("PUT", &preferences, &admin, Some(json!({"follow": true})))
+        .await;
+    let page = app.get(&artist, &admin).await;
+    assert_eq!(page["prefs"]["follow"], true);
+    assert_eq!(page["overrides"], json!({"follow": true}));
+    assert_eq!(stale().await, 1);
+    app.call("PUT", &preferences, &admin, Some(json!({}))).await;
+    let page = app.get(&artist, &admin).await;
+    assert_eq!(page["prefs"]["follow"], false);
+    assert_eq!(page["overrides"], json!({}), "{page}");
+
+    // Wishing for that album takes it off the set aside, and with it the reason not to follow.
+    let (status, value, _) = post(state(60), json!({"wishlisted": true})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let page = app.get(&artist, &admin).await;
+    assert_eq!(page["artist"]["set_aside"], false);
+    assert_eq!(page["prefs"]["follow"], true);
+    let everything = app.get("/api/artists?show=all", &admin).await;
+    assert_eq!(everything[0]["followed"], true);
+    assert_eq!(stale().await, 1);
+
+    // Marking it unlistened undoes a decision, and an owned album is never set aside.
+    let body = json!({"status_id": listened, "set_aside": true});
+    post(state(61), body).await;
+    assert_eq!(app.get(&artist, &admin).await["artist"]["set_aside"], true);
+    post(state(61), json!({"status_id": unlistened})).await;
+    let page = app.get(&artist, &admin).await;
+    let second = page["releases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["title"] == "Second")
+        .unwrap();
+    assert_eq!(second["set_aside"], false);
+    let (status, _, _) = post(state(61), json!({"set_aside": true, "held": "cd"})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

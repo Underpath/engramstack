@@ -7,7 +7,7 @@ import { useChange } from '../releases'
 import { StoreLink, under } from '../sites'
 import { loosely } from '../fold'
 import { SortPill } from '../SortPill'
-import { Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
+import { Clearable, Empty, ErrorNote, Loading, plural, useTitle } from '../ui'
 import { Removed, useRemoved } from '../undo'
 
 export type UpgradesSearch = { sort?: string; q?: string }
@@ -58,10 +58,9 @@ export function UpgradesPage() {
           </p>
         )}
         <div className="tools">
-          <input
-            type="search"
+          <Clearable
             value={text}
-            onChange={(e) => filter(e.target.value)}
+            onValue={filter}
             placeholder="Filter by album or artist"
             aria-label="Filter by album or artist"
           />

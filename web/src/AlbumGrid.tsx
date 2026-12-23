@@ -14,6 +14,7 @@ export type AlbumFilter = {
   status?: number
   wishlisted?: boolean
   manual?: boolean
+  show?: string
   year_from?: number
   year_to?: number
   from?: string
@@ -29,6 +30,7 @@ export function albumParams(filter: AlbumFilter) {
   if (filter.status) params.set('status', String(filter.status))
   if (filter.wishlisted) params.set('wishlisted', 'true')
   if (filter.manual) params.set('manual', 'true')
+  if (filter.show) params.set('show', filter.show)
   if (filter.year_from) params.set('year_from', String(filter.year_from))
   if (filter.year_to) params.set('year_to', String(filter.year_to))
   if (filter.from) params.set('from', filter.from)

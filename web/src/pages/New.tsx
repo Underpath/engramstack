@@ -5,7 +5,7 @@ import { Sleeve } from '../AlbumGrid'
 import { ReleaseMenu } from '../ReleaseMenu'
 import { api, type NewReleases, type Release } from '../api'
 import { ReleaseCard, releaseDate, whileCoversPend } from '../releases'
-import { Empty, ErrorNote, Loading, useTitle } from '../ui'
+import { Clearable, Empty, ErrorNote, Loading, useTitle } from '../ui'
 import { loosely } from '../fold'
 import type { Source } from '../source'
 
@@ -66,10 +66,9 @@ export function New() {
         <h1>New releases</h1>
         {data && data.releases.length + data.upcoming.length > 8 && (
           <div className="tools">
-            <input
-              type="search"
+            <Clearable
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onValue={setText}
               placeholder="Release or artist"
               aria-label="Filter releases"
             />

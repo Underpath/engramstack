@@ -17,7 +17,7 @@ import { ScanStatus } from './ScanStatus'
 import { SearchBox } from './Search'
 import { AddArtist, type AddArtistSearch } from './pages/AddArtist'
 import { AlbumDetail } from './pages/Album'
-import { ArtistPage, Artists } from './pages/Artists'
+import { ArtistPage, Artists, artistViews, type ArtistsSearch } from './pages/Artists'
 import { Collection, type CollectionSearch } from './pages/Collection'
 import { Review } from './pages/Match'
 import { New } from './pages/New'
@@ -134,6 +134,7 @@ const collection = createRoute({
     q: s.q ? String(s.q) : undefined,
     missing: s.missing === true || undefined,
     manual: s.manual === true || undefined,
+    show: s.show === 'all' || s.show === 'aside' ? s.show : undefined,
     type: s.type ? String(s.type) : undefined,
     status: Number(s.status) || undefined,
     wishlisted: s.wishlisted === true || undefined,
@@ -162,6 +163,15 @@ const upgrades = createRoute({
   }),
 })
 
+const artists = createRoute({
+  getParentRoute: () => root,
+  path: '/artists',
+  component: Artists,
+  validateSearch: (s: Record<string, unknown>): ArtistsSearch => ({
+    show: artistViews.find((v) => v && v === s.show),
+  }),
+})
+
 const addArtist = createRoute({
   getParentRoute: () => root,
   path: '/artists/add',
@@ -185,7 +195,7 @@ const router = createRouter({
     wishlist,
     upgrades,
     page('/releases/$id', ReleasePage),
-    route('/artists', Artists),
+    artists,
     addArtist,
     route('/review', Review),
     page('/artists/$id', ArtistPage),

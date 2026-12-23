@@ -146,7 +146,8 @@ pub async fn enqueue_new(db: &PgPool) -> Result<(), sqlx::Error> {
 }
 
 /// Queues artists never looked up, and followed ones not looked at for a few days. Those with
-/// nothing released lately are looked at less often.
+/// nothing released lately are looked at less often. An artist nobody follows, or whom everyone
+/// who has them has set aside, is read once and then left alone.
 pub async fn schedule_artists(db: &PgPool) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO jobs (kind, ref, priority) \
@@ -158,7 +159,13 @@ pub async fn schedule_artists(db: &PgPool) -> Result<(), sqlx::Error> {
                SELECT max(left(g.first_release_date, 4)) FROM artist_release_groups x \
                  JOIN mb_release_groups g ON g.id = x.release_group_id \
                WHERE x.artist_id = a.id AND g.first_release_date ~ '^[0-9]{4}'), '0') \
-               >= (extract(year FROM now())::int - $4)::text))) \
+               >= (extract(year FROM now())::int - $4)::text) \
+             AND EXISTS (SELECT 1 FROM user_artists u \
+               LEFT JOIN user_settings us ON us.user_id = u.user_id \
+               WHERE u.artist_id = a.id AND coalesce((u.settings->>'follow')::boolean, \
+                 NOT EXISTS (SELECT 1 FROM set_aside_artists sa \
+                   WHERE sa.user_id = u.user_id AND sa.artist_id = a.id) \
+                 AND coalesce((us.settings->>'follow')::boolean, true))))) \
            AND EXISTS (SELECT 1 FROM user_artists u WHERE u.artist_id = a.id) \
          ORDER BY a.fetched_at NULLS FIRST, a.id \
          ON CONFLICT DO NOTHING",
