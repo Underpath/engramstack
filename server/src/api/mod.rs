@@ -111,6 +111,7 @@ pub fn router(state: AppState) -> Router {
             "/artists/{id}/preferences",
             put(discovery::save_artist_preferences),
         )
+        .route("/artists/{id}/name", put(discovery::save_artist_name))
         .route("/releases/new", get(discovery::new_releases))
         .route("/releases/wishlist", get(discovery::wishlist))
         .route("/releases/upgrades", get(discovery::upgradable))

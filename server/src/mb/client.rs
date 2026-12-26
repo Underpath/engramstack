@@ -427,7 +427,7 @@ impl Client {
     }
 
     pub async fn artist(&self, id: &str) -> Result<Artist, FetchError> {
-        self.get(&format!("/artist/{id}"), &[("inc", "url-rels")])
+        self.get(&format!("/artist/{id}"), &[("inc", "url-rels+aliases")])
             .await
     }
 

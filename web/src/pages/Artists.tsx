@@ -6,6 +6,7 @@ import {
   api,
   type Artist,
   type ArtistAbout,
+  type ArtistNames,
   type ArtistPageData,
   type Prefs,
 } from '../api'
@@ -251,6 +252,75 @@ function Metadata({ artist }: { artist: ArtistAbout }) {
   )
 }
 
+/** Which of the names an artist goes by is shown: the newest album's, or one kept. */
+function ArtistName({ id, names }: { id: number; names: ArtistNames }) {
+  const client = useQueryClient()
+  const save = useMutation({
+    mutationFn: (name: string | null) => api(`/artists/${id}/name`, 'PUT', { name }),
+    // The name is on every list and every album, so everything is read again.
+    onSuccess: () => client.invalidateQueries(),
+  })
+  const { choice, options } = names
+  // With one name there is nothing to choose.
+  if (options.length < 2) return null
+  // Two names get a button: the one MusicBrainz uses, then the one on most albums that is not
+  // already there, then the other names MusicBrainz lists. The rest are in the dropdown.
+  const byUse = [...options].sort((a, b) => b.albums - a.albums)
+  const ranked = [
+    ...options.filter((o) => o.official),
+    ...byUse.filter((o) => !o.official && o.albums > 0),
+    ...options.filter((o) => !o.official && o.albums === 0),
+  ]
+  const buttons = ranked.slice(0, 2)
+  const more = options.filter((o) => !buttons.includes(o))
+  const fromMore = more.some((o) => o.name === choice)
+  return (
+    <fieldset>
+      <legend>Artist’s name</legend>
+      <div className="next-choices">
+        <button
+          type="button"
+          aria-pressed={choice === null}
+          disabled={save.isPending}
+          onClick={() => save.mutate(null)}
+        >
+          From latest album
+        </button>
+        {buttons.map((o) => (
+          <button
+            key={o.name}
+            type="button"
+            aria-pressed={choice === o.name}
+            disabled={save.isPending}
+            onClick={() => save.mutate(o.name)}
+          >
+            {o.name}
+          </button>
+        ))}
+        {more.length > 0 && (
+          <select
+            aria-label="More names"
+            className={fromMore ? 'on' : undefined}
+            value={fromMore ? (choice ?? '') : ''}
+            disabled={save.isPending}
+            onChange={(e) => save.mutate(e.target.value)}
+          >
+            <option value="" disabled>
+              More names ({more.length})
+            </option>
+            {more.map((o) => (
+              <option key={o.name} value={o.name}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <ErrorNote error={save.error} />
+    </fieldset>
+  )
+}
+
 function ArtistSettings({ page }: { page: ArtistPageData }) {
   const save = useArtistPrefs(page.artist.id)
   const own = Object.keys(page.overrides).length > 0
@@ -258,6 +328,7 @@ function ArtistSettings({ page }: { page: ArtistPageData }) {
     <details className="box fold">
       <summary>Settings{own && ' (changed for this artist)'}</summary>
       <div className="fold-body artist-prefs">
+        <ArtistName id={page.artist.id} names={page.names} />
         <PrefsFields
           value={page.prefs}
           onChange={(patch) => save.mutate({ ...page.overrides, ...patch })}

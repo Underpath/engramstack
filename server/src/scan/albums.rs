@@ -231,8 +231,7 @@ async fn upsert_artist(
         .await?;
         return sqlx::query_scalar(
             "INSERT INTO artists (name, sort_name, name_key, mbid) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (mbid) DO UPDATE SET name = excluded.name, \
-               sort_name = excluded.sort_name, name_key = excluded.name_key \
+             ON CONFLICT (mbid) DO UPDATE SET mbid = excluded.mbid \
              RETURNING id",
         )
         .bind(name)
@@ -354,10 +353,12 @@ pub async fn resolve(
         let cover = from_folder.or_else(|| files.iter().find_map(|f| f.image_id));
         let album_id: i64 = sqlx::query_scalar(
             "INSERT INTO albums (library_id, album_key, title, album_artist_id, year, \
-                                 release_mbid, release_group_mbid, release_type, cover_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+                                 release_mbid, release_group_mbid, release_type, cover_id, \
+                                 artist_name) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) \
              ON CONFLICT (library_id, album_key) DO UPDATE SET \
                title = excluded.title, album_artist_id = excluded.album_artist_id, \
+               artist_name = excluded.artist_name, \
                year = excluded.year, release_mbid = excluded.release_mbid, \
                release_group_mbid = excluded.release_group_mbid, \
                release_type = excluded.release_type, cover_id = excluded.cover_id, \
@@ -373,6 +374,7 @@ pub async fn resolve(
         .bind(files.iter().find_map(|f| f.release_group_mbid.clone()))
         .bind(files.iter().find_map(|f| f.release_type.clone()))
         .bind(cover)
+        .bind(&artist)
         .fetch_one(&mut *db)
         .await?;
         let videos = beside.get(key).map(Vec::as_slice).unwrap_or_default();
@@ -423,6 +425,34 @@ pub async fn resolve(
     sqlx::query(crate::discovery::FORGET_ARTISTS)
         .execute(&mut *db)
         .await?;
+    show_names(&mut *db).await
+}
+
+/// Gives every artist the name they are shown under: the one somebody chose, or else the one on
+/// their newest album. Albums without a year come last, and the one added most recently wins a tie.
+pub async fn show_names(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    let rows: Vec<(i64, String, Option<String>)> = sqlx::query_as(
+        "SELECT ar.id, ar.name, coalesce(ar.name_choice, \
+           (SELECT a.artist_name FROM albums a \
+            WHERE a.album_artist_id = ar.id AND a.missing_since IS NULL \
+              AND a.artist_name IS NOT NULL \
+            ORDER BY a.year DESC NULLS LAST, a.added_at DESC, a.id DESC LIMIT 1)) \
+         FROM artists ar",
+    )
+    .fetch_all(&mut *db)
+    .await?;
+    for (id, name, shown) in rows {
+        let Some(shown) = shown.filter(|s| *s != name) else {
+            continue;
+        };
+        sqlx::query("UPDATE artists SET name = $2, sort_name = $3, name_key = $4 WHERE id = $1")
+            .bind(id)
+            .bind(&shown)
+            .bind(sort_name(&shown))
+            .bind(name_key(&shown))
+            .execute(&mut *db)
+            .await?;
+    }
     Ok(())
 }
 

@@ -2717,3 +2717,88 @@ async fn an_artist_whose_listened_albums_are_all_set_aside_is_not_followed() {
     let (status, _, _) = post(state(61), json!({"set_aside": true, "held": "cd"})).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn an_artist_is_shown_under_the_name_on_their_newest_album_unless_one_is_chosen() {
+    let app = App::new().await;
+    let admin = app.admin().await;
+    let who = fake::id(880);
+    let root = app.music().join("mine");
+    for (album, name, year) in [
+        ("Old", "Me First and the Gimme Gimmes", "2014"),
+        ("Middle", "Me First and the Gimme Gimmes", "2017"),
+        ("New", "Spike and the Gimme Gimmes", "2026"),
+    ] {
+        album_files(
+            &root,
+            album,
+            name,
+            &["One", "Two"],
+            &[
+                (ItemKey::MusicBrainzReleaseArtistId, &who),
+                (ItemKey::RecordingDate, year),
+            ],
+        );
+    }
+    let library = app.library(&admin, "mine").await;
+    let id: i64 = sqlx::query_scalar("SELECT id FROM artists")
+        .fetch_one(&app.state.db)
+        .await
+        .expect("one artist, not two");
+    let path = format!("/api/artists/{id}");
+    let page = app.get(&path, &admin).await;
+    assert_eq!(page["artist"]["name"], "Spike and the Gimme Gimmes");
+    assert_eq!(page["names"]["choice"], Value::Null);
+    assert_eq!(page["names"]["latest"][1], "New");
+    let options = page["names"]["options"].as_array().unwrap();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[0]["name"], "Spike and the Gimme Gimmes");
+    assert_eq!(options[1]["albums"], 2);
+
+    // MusicBrainz's own names are offered too, once they are known.
+    sqlx::query("UPDATE artists SET mb_name = $1, aliases = $2")
+        .bind("Me First and the Gimme Gimmes")
+        .bind(json!(["Me First & the Gimme Gimmes"]))
+        .execute(&app.state.db)
+        .await
+        .unwrap();
+    let page = app.get(&path, &admin).await;
+    let options = page["names"]["options"].as_array().unwrap();
+    assert_eq!(options.len(), 3);
+    assert_eq!(options[1]["official"], true);
+    assert_eq!(options[2]["alias"], true);
+
+    let put = |name: Value| {
+        let (app, admin, path) = (&app, admin.clone(), format!("{path}/name"));
+        async move {
+            app.call("PUT", &path, &admin, Some(json!({ "name": name })))
+                .await
+        }
+    };
+    let (status, _, _) = put(json!("Somebody Else")).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, _) = put(json!("Me First & the Gimme Gimmes")).await;
+    assert_eq!(status, StatusCode::OK);
+    let page = app.get(&path, &admin).await;
+    assert_eq!(page["artist"]["name"], "Me First & the Gimme Gimmes");
+    assert_eq!(page["names"]["choice"], "Me First & the Gimme Gimmes");
+
+    // A choice survives the albums being read again.
+    app.rescan(library, true).await;
+    let page = app.get(&path, &admin).await;
+    assert_eq!(page["artist"]["name"], "Me First & the Gimme Gimmes");
+
+    // Without one, the newest album decides again, and tracks it when it goes.
+    let (status, _, _) = put(Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        app.get(&path, &admin).await["artist"]["name"],
+        "Spike and the Gimme Gimmes"
+    );
+    std::fs::remove_dir_all(root.join("New")).unwrap();
+    app.rescan(library, false).await;
+    assert_eq!(
+        app.get(&path, &admin).await["artist"]["name"],
+        "Me First and the Gimme Gimmes"
+    );
+}

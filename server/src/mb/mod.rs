@@ -938,10 +938,23 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
         // A well-known artist has well over a hundred, in no useful order.
         .take(500)
         .collect();
+    // The other names they go by, apart from the one MusicBrainz shows for them.
+    let mut aliases: Vec<String> = Vec::new();
+    for alias in artist.aliases.iter().filter_map(|a| text(Some(&a.name))) {
+        let key = crate::scan::albums::name_key(&alias);
+        let official = crate::scan::albums::name_key(&artist.name);
+        if key != official
+            && !aliases.iter().any(|a| crate::scan::albums::name_key(a) == key)
+            && aliases.len() < 20
+        {
+            aliases.push(alias);
+        }
+    }
     sqlx::query(
         "UPDATE artists SET kind = $2, country = $3, began = $4, ended = $5, disbanded = $6, \
            links = $7, release_count = $8, fetched_at = now(), \
-           full_at = CASE WHEN $9 THEN now() ELSE full_at END WHERE id = $1",
+           full_at = CASE WHEN $9 THEN now() ELSE full_at END, \
+           mb_name = $10, aliases = $11 WHERE id = $1",
     )
     .bind(id)
     .bind(text(artist.kind.as_ref()))
@@ -952,6 +965,8 @@ async fn fetch_artist(state: &AppState, client: &Client, id: i64) -> Result<(), 
     .bind(Json(links))
     .bind(count)
     .bind(full)
+    .bind(text(Some(&artist.name)))
+    .bind(Json(aliases))
     .execute(&mut *tx)
     .await?;
     if full {

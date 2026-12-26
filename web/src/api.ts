@@ -262,7 +262,25 @@ export type FoundArtist = {
   aliases: string[]
   id: number | null
 }
+/** A name an artist can be shown under, and where it is found. */
+export type NameOption = {
+  name: string
+  /** How many albums in the collection are tagged with it. */
+  albums: number
+  /** What MusicBrainz calls them. */
+  official: boolean
+  /** Another name MusicBrainz lists for them. */
+  alias: boolean
+}
+export type ArtistNames = {
+  /** The name somebody chose. Without one, the newest album's is shown. */
+  choice: string | null
+  /** The newest album: its tagged artist name, title and year. */
+  latest: [string, string, number | null] | null
+  options: NameOption[]
+}
 export type ArtistPageData = {
+  names: ArtistNames
   artist: ArtistAbout
   prefs: Prefs
   overrides: Partial<Prefs>

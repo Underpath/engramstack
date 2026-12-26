@@ -18,6 +18,7 @@ things. Use these when writing anything a person reads.
 | **Composer** | Who wrote a track. | Composer relationship of the work |
 | **Listened** | You have heard the album and said so. Every album you track is either unlistened or listened to, unless you add statuses of your own. | None |
 | **Wishlist** | Albums you want to own. | None |
+| **Artist name** | The name an artist is shown under, everywhere. By default it is the name on their newest album, so a band that renamed itself shows its new name. On the artist's page, Settings, you can keep another: a name on one of their albums, or the name or another name MusicBrainz lists. It is the artist's, so everyone sees it. | Artist name, and its aliases |
 | **Set aside** | An album you do not own, listened to and decided against. It stays on its artist's page, and leaves the collection views. | None |
 | **Following** | Whether new releases by an artist are picked up for you, and shown on New. You can follow an artist or not, whatever you own by them. | None |
 

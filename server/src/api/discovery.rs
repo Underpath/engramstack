@@ -1025,8 +1025,86 @@ struct About {
     settings: Stored<Overrides>,
 }
 
+/// A name an artist can be shown under, and where it is found.
+#[derive(Serialize)]
+struct NameOption {
+    name: String,
+    /// How many of the albums in the collection are tagged with it.
+    albums: i64,
+    /// What MusicBrainz calls them.
+    official: bool,
+    /// Another name MusicBrainz lists for them.
+    alias: bool,
+}
+
+#[derive(Serialize)]
+struct Names {
+    /// The name somebody chose, if any. Otherwise the name on the newest album is shown.
+    choice: Option<String>,
+    /// That album: its tagged artist name, title and year.
+    latest: Option<(String, String, Option<i32>)>,
+    options: Vec<NameOption>,
+}
+
+/// The names to choose from: those on albums, newest first, then MusicBrainz's.
+async fn names(db: &sqlx::PgPool, id: i64) -> Result<Names, sqlx::Error> {
+    let (choice, official, aliases): (Option<String>, Option<String>, Stored<Vec<String>>) =
+        sqlx::query_as("SELECT name_choice, mb_name, aliases FROM artists WHERE id = $1")
+            .bind(id)
+            .fetch_one(db)
+            .await?;
+    let latest: Option<(String, String, Option<i32>)> = sqlx::query_as(
+        "SELECT artist_name, title, year FROM albums \
+         WHERE album_artist_id = $1 AND missing_since IS NULL AND artist_name IS NOT NULL \
+         ORDER BY year DESC NULLS LAST, added_at DESC, id DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    let tagged: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT artist_name, count(*) FROM albums \
+         WHERE album_artist_id = $1 AND missing_since IS NULL AND artist_name IS NOT NULL \
+         GROUP BY artist_name ORDER BY max(year) DESC NULLS LAST, max(added_at) DESC, artist_name",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    let key = crate::scan::albums::name_key;
+    let mut options: Vec<NameOption> = Vec::new();
+    let mut add = |name: &str, albums: i64| {
+        let k = key(name);
+        match options.iter_mut().find(|o| key(&o.name) == k) {
+            Some(o) => o.albums += albums,
+            None => options.push(NameOption {
+                name: name.to_string(),
+                albums,
+                official: official.as_deref().is_some_and(|o| key(o) == k),
+                alias: aliases.0.iter().any(|a| key(a) == k),
+            }),
+        }
+    };
+    for (name, albums) in &tagged {
+        add(name, *albums);
+    }
+    if let Some(name) = &official {
+        add(name, 0);
+    }
+    for name in &aliases.0 {
+        add(name, 0);
+    }
+    if let Some(name) = &choice {
+        add(name, 0);
+    }
+    Ok(Names {
+        choice,
+        latest,
+        options,
+    })
+}
+
 #[derive(Serialize)]
 pub struct ArtistPage {
+    names: Names,
     artist: About,
     /// What applies to this artist, and which of it is particular to them.
     prefs: Prefs,
@@ -1151,6 +1229,7 @@ pub async fn artist(
     let urls: Vec<String> = artist.links.0.iter().map(|l| l.url.clone()).collect();
     let buy = stores::links(&[], &urls, &artist.name, "");
     Ok(Json(ArtistPage {
+        names: names(&state.db, id).await?,
         buy,
         prefs,
         overrides,
@@ -1160,6 +1239,38 @@ pub async fn artist(
         older,
         page_size: PAGE,
     }))
+}
+
+#[derive(Deserialize)]
+pub struct NameChoice {
+    /// One of the names offered, or nothing for the name on the newest album.
+    name: Option<String>,
+}
+
+/// Picks the name an artist is shown under. It is the artist's, so everyone sees it.
+pub async fn save_artist_name(
+    user: User,
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(body): Json<NameChoice>,
+) -> Empty {
+    about(&state, &user, id).await?;
+    if let Some(name) = &body.name {
+        let offered = names(&state.db, id).await?;
+        if !offered.options.iter().any(|o| o.name == *name) {
+            return Err(ApiError::BadRequest(
+                "Choose one of the names listed.".into(),
+            ));
+        }
+    }
+    sqlx::query("UPDATE artists SET name_choice = $2 WHERE id = $1")
+        .bind(id)
+        .bind(&body.name)
+        .execute(&state.db)
+        .await?;
+    let mut db = state.db.acquire().await?;
+    crate::scan::albums::show_names(&mut db).await?;
+    done()
 }
 
 pub async fn refresh_artist(
